@@ -557,22 +557,55 @@ function DashboardInner({
   const programIdStr = PROGRAM_ID.toBase58();
   const hasLiveProviders = onChainProviders.length > 0;
   const hasLiveDisputes = onChainDisputes.length > 0;
+  const isSampleFallback = !hasLiveProviders && Boolean(chainError);
 
   const totalStakedSol = hasLiveProviders
     ? onChainProviders.reduce((acc, p) => acc + p.bondSol, 0)
-    : 0.15;
+    : isSampleFallback
+    ? 0.15
+    : 0;
   const totalAvailSol = hasLiveProviders
     ? onChainProviders.reduce((acc, p) => acc + availableBondSol(p), 0)
-    : 0.15;
+    : isSampleFallback
+    ? 0.15
+    : 0;
   const totalSlashedSol = hasLiveProviders
     ? onChainProviders.reduce((acc, p) => acc + p.totalSlashedSol, 0)
-    : 0.01;
-  const providerCount = hasLiveProviders ? onChainProviders.length : 3;
+    : isSampleFallback
+    ? 0.01
+    : 0;
+  const providerCount = hasLiveProviders
+    ? onChainProviders.length
+    : isSampleFallback
+    ? 3
+    : 0;
   const insuredCount = hasLiveProviders
     ? onChainProviders.filter((p) => isProviderInsured(p)).length
-    : 3;
-  const insuredPct = providerCount > 0 ? Math.round((insuredCount / providerCount) * 100) : 100;
-  const disputeCount = hasLiveDisputes ? onChainDisputes.length : 1;
+    : isSampleFallback
+    ? 3
+    : 0;
+  const insuredPct = providerCount > 0 ? Math.round((insuredCount / providerCount) * 100) : 0;
+  const coveragePillLabel =
+    chainLoading && !hasLiveProviders
+      ? "Syncing…"
+      : isSampleFallback
+      ? "Sample Data"
+      : providerCount === 0
+      ? "0 Providers"
+      : `${insuredPct}% Insured`;
+  const sidebarPoolBadge =
+    chainLoading && !hasLiveProviders
+      ? "Syncing"
+      : isSampleFallback
+      ? "Sample"
+      : providerCount === 0
+      ? "Empty"
+      : `${insuredPct}% Safe`;
+  const disputeCount = hasLiveDisputes
+    ? onChainDisputes.length
+    : chainError
+    ? 1
+    : 0;
   const openDisputeCount = onChainDisputes.filter((d) => d.status === "Open").length;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -770,11 +803,15 @@ function DashboardInner({
                     Devnet Bond Pool
                   </span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-teal-400/15 text-teal-300">
-                    {insuredPct}% Safe
+                    {sidebarPoolBadge}
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  {insuredCount}/{providerCount} providers backed on Solana Devnet.
+                  {isSampleFallback
+                    ? "Showing sample metrics (RPC unavailable)."
+                    : providerCount === 0
+                    ? "No providers registered on this cluster yet."
+                    : `${insuredCount}/${providerCount} providers backed on Solana Devnet.`}
                 </p>
                 <button
                   type="button"
@@ -803,8 +840,8 @@ function DashboardInner({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono">
-              {/* Search Filter */}
-              <div className="relative hidden md:block">
+              {/* Responsive Search Filter (always reachable + explicit clear control) */}
+              <div className="relative flex items-center">
                 <label htmlFor="dashboard-search" className="sr-only">
                   Search providers or disputes
                 </label>
@@ -814,8 +851,18 @@ function DashboardInner({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search wallet or PDA…"
-                  className="w-48 xl:w-56 px-3.5 py-1.5 rounded-full bg-white/[0.03] border border-white/10 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-400/50"
+                  className="w-40 sm:w-48 xl:w-56 pr-7 px-3.5 py-1.5 rounded-full bg-white/[0.03] border border-white/10 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-400/50"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search filter"
+                    className="absolute right-2.5 text-zinc-400 hover:text-white text-xs"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
 
               {/* Cluster Pill Switcher */}
@@ -923,7 +970,7 @@ function DashboardInner({
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-xs font-mono text-teal-300 shrink-0">
-                    {insuredPct}% Insured
+                    {coveragePillLabel}
                   </span>
                 </div>
 
@@ -1302,8 +1349,12 @@ function DashboardInner({
                                   </div>
                                 </div>
                                 <div className="flex items-center justify-between gap-2 text-zinc-400">
-                                  <span className="truncate">PDA: {p.pda}</span>
+                                  <span className="truncate">Wallet: {p.wallet}</span>
                                   <CopyButton value={p.wallet} label="provider wallet" />
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-zinc-400">
+                                  <span className="truncate">PDA: {p.pda}</span>
+                                  <CopyButton value={p.pda} label="provider PDA" />
                                 </div>
                               </div>
                             </HoverExpandDrawer>

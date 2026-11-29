@@ -5,6 +5,7 @@ import React, { useId, useState } from "react";
 /**
  * Compact topic chip that hides verbose technical information at rest and smoothly
  * reveals a frosted hovercard on pointer hover, keyboard focus, or tap.
+ * Escape strictly overrides hover/focus/pinned state until the user re-interacts.
  */
 export function HoverTopicBadge({
   label,
@@ -20,23 +21,52 @@ export function HoverTopicBadge({
   align?: "left" | "right";
 }) {
   const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const tipId = useId();
+
+  const isVisible = !dismissed && (pinned || hovered || focused);
 
   return (
     <span
       className="hover-peek-group relative inline-flex items-center"
       data-open={pinned ? "true" : undefined}
-      onMouseLeave={() => setPinned(false)}
+      data-dismissed={dismissed ? "true" : undefined}
+      onMouseEnter={() => {
+        setDismissed(false);
+        setHovered(true);
+      }}
+      onMouseLeave={() => {
+        setHovered(false);
+        setPinned(false);
+        setDismissed(false);
+      }}
+      onFocus={() => {
+        setDismissed(false);
+        setFocused(true);
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setFocused(false);
+          setPinned(false);
+          setDismissed(false);
+        }
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") setPinned(false);
+        if (e.key === "Escape") {
+          setPinned(false);
+          setDismissed(true);
+        }
       }}
     >
       <button
         type="button"
-        aria-expanded={pinned}
+        aria-expanded={isVisible}
         aria-controls={tipId}
         onClick={(e) => {
           e.stopPropagation();
+          setDismissed(false);
           setPinned((prev) => !prev);
         }}
         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono transition-colors hover:border-teal-400/40 hover:text-white ${badgeClassName}`}
@@ -66,19 +96,44 @@ export function HoverTopicBadge({
 }
 
 /**
- * Smoothly expands secondary details inside a `.hynex-card` when hovered or focused.
+ * Smoothly expands secondary details inside a `.hynex-card` on hover or focus,
+ * and includes a compact keyboard-focusable trigger so details stay reachable
+ * even when cards contain no other focusable elements.
  */
 export function HoverExpandDrawer({
   children,
   className = "",
+  summaryLabel = "Details",
 }: {
   children: React.ReactNode;
   className?: string;
+  summaryLabel?: string;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const drawerId = useId();
+
   return (
-    <div className={`hover-drawer ${className}`}>
-      <div>{children}</div>
+    <div
+      className="hover-drawer-wrap"
+      data-expanded={expanded ? "true" : undefined}
+    >
+      <div className="flex items-center justify-end">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={drawerId}
+          onClick={(e) => {
+            e.stopPropagation();
+            setExpanded((prev) => !prev);
+          }}
+          className="text-[10px] font-mono text-zinc-500 hover:text-teal-300 focus-visible:text-teal-300 transition-colors"
+        >
+          {expanded ? `Hide ${summaryLabel} ▴` : `${summaryLabel} ▾`}
+        </button>
+      </div>
+      <div id={drawerId} className={`hover-drawer ${className}`}>
+        <div>{children}</div>
+      </div>
     </div>
   );
 }
-

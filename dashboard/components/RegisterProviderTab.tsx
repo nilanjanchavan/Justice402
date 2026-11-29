@@ -266,7 +266,7 @@ export default function RegisterProviderTab({
             </h2>
             <HoverTopicBadge label="How bonding works" title="On-Chain Spec & Bond Rules">
               <p>Your wallet signs <code className="text-teal-300">register_provider</code> on Devnet, staking SOL into the vault and binding your canonical <code className="text-teal-300">spec_hash</code>.</p>
-              <p>Keep at least <code className="text-teal-300">0.01 SOL</code> unslashed to stay Insured.</p>
+              <p>Keep at least <code className="text-teal-300">0.01 SOL</code> available after subtracting locked funds to stay Insured.</p>
             </HoverTopicBadge>
           </div>
           {!connected && (

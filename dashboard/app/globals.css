@@ -102,7 +102,9 @@ body {
 
 .hynex-card:hover .hover-drawer,
 .hynex-card:focus-within .hover-drawer,
-.hynex-card[data-expanded="true"] .hover-drawer {
+.hynex-card[data-expanded="true"] .hover-drawer,
+.hover-drawer-wrap[data-expanded="true"] .hover-drawer,
+.hover-drawer-wrap:focus-within .hover-drawer {
   grid-template-rows: 1fr;
   opacity: 1;
 }
@@ -127,9 +129,9 @@ body {
     visibility 170ms ease-out;
 }
 
-.hover-peek-group:hover .hover-peek-card,
-.hover-peek-group:focus-within .hover-peek-card,
-.hover-peek-group[data-open="true"] .hover-peek-card {
+.hover-peek-group:not([data-dismissed="true"]):hover .hover-peek-card,
+.hover-peek-group:not([data-dismissed="true"]):focus-within .hover-peek-card,
+.hover-peek-group[data-open="true"]:not([data-dismissed="true"]) .hover-peek-card {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
