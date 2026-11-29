@@ -3,13 +3,12 @@
 import React, { useId, useState } from "react";
 
 /**
- * Compact topic chip that hides verbose technical information at rest and smoothly
- * reveals a frosted hovercard on pointer hover, keyboard focus, or tap.
- * Escape strictly overrides hover/focus/pinned state until the user re-interacts.
+ * Restrained editorial hover trigger: displays only clean underlined text at rest
+ * and opens a crisp monochrome popover card on hover, focus, or click.
  */
 export function HoverTopicBadge({
   label,
-  badgeClassName = "text-zinc-300 border-white/10 bg-white/[0.03]",
+  badgeClassName = "text-zinc-300",
   title,
   children,
   align = "left",
@@ -30,7 +29,7 @@ export function HoverTopicBadge({
 
   return (
     <span
-      className="hover-peek-group relative inline-flex items-center"
+      className="noir-peek-group relative inline-flex items-center"
       data-open={pinned ? "true" : undefined}
       data-dismissed={dismissed ? "true" : undefined}
       onMouseEnter={() => {
@@ -69,23 +68,20 @@ export function HoverTopicBadge({
           setDismissed(false);
           setPinned((prev) => !prev);
         }}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono transition-colors hover:border-teal-400/40 hover:text-white ${badgeClassName}`}
+        className={`inline-flex items-center gap-1 border-b border-dotted border-zinc-600 hover:border-white hover:text-white text-[11px] font-mono transition-colors ${badgeClassName}`}
       >
         <span>{label}</span>
-        <span aria-hidden="true" className="text-[10px] text-teal-400/80">
-          ⓘ
-        </span>
       </button>
 
       <div
         id={tipId}
         role="tooltip"
-        className={`hover-peek-card absolute top-full z-40 mt-2 w-72 sm:w-80 rounded-2xl border border-teal-400/20 bg-[#0d121c]/95 backdrop-blur-xl p-3.5 shadow-2xl text-left ${
+        className={`noir-peek-card absolute top-full z-40 mt-2 w-72 rounded-md border border-white/15 bg-[#09090c] p-3.5 shadow-2xl text-left ${
           align === "right" ? "right-0" : "left-0"
         }`}
       >
         {title && (
-          <div className="text-[11px] font-mono font-semibold text-teal-300 mb-1.5 pb-1.5 border-b border-white/10">
+          <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-zinc-400 mb-2 pb-1.5 border-b border-white/10">
             {title}
           </div>
         )}
@@ -96,44 +92,19 @@ export function HoverTopicBadge({
 }
 
 /**
- * Smoothly expands secondary details inside a `.hynex-card` on hover or focus,
- * and includes a compact keyboard-focusable trigger so details stay reachable
- * even when cards contain no other focusable elements.
+ * Quiet in-place detail reveal inside `.noir-panel` cards.
+ * Expands smoothly on card hover or keyboard focus (`focus-within` on focusable `.noir-panel` / children).
  */
 export function HoverExpandDrawer({
   children,
   className = "",
-  summaryLabel = "Details",
 }: {
   children: React.ReactNode;
   className?: string;
-  summaryLabel?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const drawerId = useId();
-
   return (
-    <div
-      className="hover-drawer-wrap"
-      data-expanded={expanded ? "true" : undefined}
-    >
-      <div className="flex items-center justify-end">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={drawerId}
-          onClick={(e) => {
-            e.stopPropagation();
-            setExpanded((prev) => !prev);
-          }}
-          className="text-[10px] font-mono text-zinc-500 hover:text-teal-300 focus-visible:text-teal-300 transition-colors"
-        >
-          {expanded ? `Hide ${summaryLabel} ▴` : `${summaryLabel} ▾`}
-        </button>
-      </div>
-      <div id={drawerId} className={`hover-drawer ${className}`}>
-        <div>{children}</div>
-      </div>
+    <div className={`noir-drawer ${className}`}>
+      <div>{children}</div>
     </div>
   );
 }

@@ -258,22 +258,22 @@ export default function RegisterProviderTab({
 
   return (
     <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <div className="lg:col-span-8 hynex-card rounded-2xl p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-display text-base font-semibold text-white">
+      <div className="lg:col-span-8 noir-panel rounded-md p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.16em] text-zinc-400">
               Register API Provider
             </h2>
-            <HoverTopicBadge label="How bonding works" title="On-Chain Spec & Bond Rules">
-              <p>Your wallet signs <code className="text-teal-300">register_provider</code> on Devnet, staking SOL into the vault and binding your canonical <code className="text-teal-300">spec_hash</code>.</p>
-              <p>Keep at least <code className="text-teal-300">0.01 SOL</code> available after subtracting locked funds to stay Insured.</p>
+            <HoverTopicBadge label="Bonding Rules" title="On-Chain Spec & Bond Rules">
+              <p>Your wallet signs <code className="text-white">register_provider</code> on Devnet, staking SOL into the vault and binding your canonical <code className="text-white">spec_hash</code>.</p>
+              <p>Keep at least <code className="text-white">0.01 SOL</code> available after subtracting locked funds to remain Insured.</p>
             </HoverTopicBadge>
           </div>
           {!connected && (
             <button
               type="button"
               onClick={() => setVisible(true)}
-              className="px-3.5 py-1.5 rounded-full bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors"
+              className="px-3.5 py-1.5 rounded-[4px] bg-white hover:bg-zinc-200 text-black text-xs font-mono font-medium transition-colors"
             >
               Connect Wallet
             </button>
@@ -281,18 +281,18 @@ export default function RegisterProviderTab({
         </div>
 
         {existingProvider && (
-          <div className="bg-amber-950/30 border border-amber-500/30 rounded-lg p-4 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-[#090805] border border-amber-500/35 rounded-[4px] p-4 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <strong>Wallet already registered on-chain!</strong> Staked Bond:{" "}
+              <strong>Wallet already registered on-chain.</strong> Staked Bond:{" "}
               {existingProvider.bondSol.toFixed(4)} SOL (Locked:{" "}
-              {existingProvider.lockedSol.toFixed(4)} SOL). Need to add more bond?
+              {existingProvider.lockedSol.toFixed(4)} SOL).
             </div>
             <button
               type="button"
               onClick={onGoToProviders}
-              className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 transition-colors shrink-0"
+              className="px-3 py-1.5 rounded-[4px] border border-amber-400/40 text-amber-100 hover:bg-amber-500/15 transition-colors shrink-0"
             >
-              Go to Top Up Bond →
+              Go to Top Up Bond -&gt;
             </button>
           </div>
         )}
@@ -302,7 +302,7 @@ export default function RegisterProviderTab({
             <div>
               <label
                 htmlFor="provider-wallet-input"
-                className="block text-xs font-mono text-zinc-400 mb-1.5"
+                className="block text-[11px] font-mono text-zinc-400 mb-1.5"
               >
                 Provider Wallet (Connected Signer)
               </label>
@@ -310,15 +310,15 @@ export default function RegisterProviderTab({
                 id="provider-wallet-input"
                 type="text"
                 readOnly
-                value={publicKey ? publicKey.toBase58() : "Connect wallet in header…"}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950/70 border border-white/10 text-xs font-mono text-zinc-300"
+                value={publicKey ? publicKey.toBase58() : "Connect wallet in header"}
+                className="w-full px-3 py-2 rounded-[4px] bg-black border border-white/10 text-xs font-mono text-zinc-400"
               />
             </div>
 
             <div>
               <label
                 htmlFor="provider-name-input"
-                className="block text-xs font-mono text-zinc-400 mb-1.5"
+                className="block text-[11px] font-mono text-zinc-400 mb-1.5"
               >
                 Provider Display Name *
               </label>
@@ -329,7 +329,7 @@ export default function RegisterProviderTab({
                 placeholder="e.g., Pacific Weather Oracle"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50"
+                className="w-full px-3 py-2 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-white/50"
               />
             </div>
           </div>
@@ -337,7 +337,7 @@ export default function RegisterProviderTab({
           <div role="group" aria-labelledby="endpoint-mode-label">
             <span
               id="endpoint-mode-label"
-              className="block text-xs font-mono text-zinc-400 mb-1.5"
+              className="block text-[11px] font-mono text-zinc-400 mb-1.5"
             >
               Endpoint Mode
             </span>
@@ -345,16 +345,16 @@ export default function RegisterProviderTab({
               <button
                 type="button"
                 onClick={() => setUseHostedProxy(true)}
-                className={`p-3 rounded-lg border text-left transition-colors ${
+                className={`p-3.5 rounded-[4px] border text-left transition-colors ${
                   useHostedProxy
-                    ? "bg-emerald-950/30 border-emerald-500/40 text-white"
-                    : "bg-zinc-950/50 border-white/10 text-zinc-400 hover:text-zinc-200"
+                    ? "bg-[#0e0e13] border-white text-white"
+                    : "bg-[#050507] border-white/10 text-zinc-400 hover:border-white/25 hover:text-zinc-200"
                 }`}
               >
                 <div className="text-xs font-mono font-medium">
                   Hosted Test Route (Instant Demo)
                 </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
+                <div className="text-[11px] text-zinc-500 mt-1">
                   Uses Render `/providers/hosted/&lt;wallet&gt;` so you can test right away without deploying an API server.
                 </div>
               </button>
@@ -362,14 +362,14 @@ export default function RegisterProviderTab({
               <button
                 type="button"
                 onClick={() => setUseHostedProxy(false)}
-                className={`p-3 rounded-lg border text-left transition-colors ${
+                className={`p-3.5 rounded-[4px] border text-left transition-colors ${
                   !useHostedProxy
-                    ? "bg-emerald-950/30 border-emerald-500/40 text-white"
-                    : "bg-zinc-950/50 border-white/10 text-zinc-400 hover:text-zinc-200"
+                    ? "bg-[#0e0e13] border-white text-white"
+                    : "bg-[#050507] border-white/10 text-zinc-400 hover:border-white/25 hover:text-zinc-200"
                 }`}
               >
                 <div className="text-xs font-mono font-medium">Custom x402 API URL</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
+                <div className="text-[11px] text-zinc-500 mt-1">
                   Point visitors to your own HTTP/HTTPS x402 endpoint returning signed 249-byte receipts.
                 </div>
               </button>
@@ -387,11 +387,11 @@ export default function RegisterProviderTab({
                   placeholder="https://your-api.example.com/weather"
                   value={endpointUrl}
                   onChange={(e) => setEndpointUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50"
+                  className="w-full px-3 py-2 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-white/50"
                 />
               </div>
             ) : (
-              <div className="px-3 py-2 rounded-lg bg-zinc-950/60 border border-white/10 text-xs font-mono text-emerald-300 truncate">
+              <div className="px-3 py-2 rounded-[4px] bg-black border border-white/[0.08] text-xs font-mono text-zinc-300 truncate">
                 {publicKey
                   ? `${DEFAULT_PROVIDER_URL}/providers/hosted/${publicKey.toBase58()}`
                   : `${DEFAULT_PROVIDER_URL}/providers/hosted/<your-wallet>`}
@@ -403,7 +403,7 @@ export default function RegisterProviderTab({
             <div>
               <label
                 htmlFor="initial-stake-input"
-                className="block text-xs font-mono text-zinc-400 mb-1.5"
+                className="block text-[11px] font-mono text-zinc-400 mb-1.5"
               >
                 Initial Stake Amount (SOL) *
               </label>
@@ -416,22 +416,22 @@ export default function RegisterProviderTab({
                   required
                   value={stakeSol}
                   onChange={(e) => setStakeSol(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-white focus:outline-none focus:border-emerald-500/50"
+                  className="w-full px-3 py-2 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-white focus:outline-none focus:border-white/50 tabular-nums"
                 />
                 {["0.01", "0.05", "0.1"].map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setStakeSol(preset)}
-                    className="px-2 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[11px] font-mono text-zinc-300 shrink-0"
+                    className="px-2.5 py-2 rounded-[4px] bg-black hover:border-white/40 border border-white/15 text-[11px] font-mono text-zinc-300 shrink-0 transition-colors"
                   >
                     {preset}
                   </button>
                 ))}
               </div>
               {isUnderMinimumBond && (
-                <p className="text-[11px] font-mono text-amber-300 mt-1">
-                  ⚠ Stakes below {MIN_INSURED_BOND_SOL.toFixed(2)} SOL mark the provider Under-Bonded in Playground.
+                <p className="text-[11px] font-mono text-amber-300 mt-1.5">
+                  Stakes below {MIN_INSURED_BOND_SOL.toFixed(2)} SOL mark the provider Under-Bonded in Playground.
                 </p>
               )}
             </div>
@@ -439,7 +439,7 @@ export default function RegisterProviderTab({
             <div>
               <label
                 htmlFor="provider-desc-input"
-                className="block text-xs font-mono text-zinc-400 mb-1.5"
+                className="block text-[11px] font-mono text-zinc-400 mb-1.5"
               >
                 Short Service Description
               </label>
@@ -449,7 +449,7 @@ export default function RegisterProviderTab({
                 placeholder="e.g., High-frequency SolanaBeach weather metrics"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50"
+                className="w-full px-3 py-2 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-white/50"
               />
             </div>
           </div>
@@ -458,14 +458,14 @@ export default function RegisterProviderTab({
             <div className="flex items-center justify-between mb-1.5">
               <label
                 htmlFor="provider-spec-textarea"
-                className="text-xs font-mono text-zinc-400"
+                className="text-[11px] font-mono text-zinc-400"
               >
-                Service Spec & JSON Schema Rules
+                Service Spec &amp; JSON Schema Rules
               </label>
               <button
                 type="button"
                 onClick={() => setSpecJson(DEFAULT_WEATHER_SPEC_TEMPLATE)}
-                className="text-[11px] font-mono text-zinc-400 hover:text-zinc-200 underline"
+                className="text-[11px] font-mono text-zinc-400 hover:text-white underline"
               >
                 Reset Weather Template
               </button>
@@ -475,13 +475,13 @@ export default function RegisterProviderTab({
               rows={9}
               value={specJson}
               onChange={(e) => setSpecJson(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-zinc-200 focus:outline-none focus:border-emerald-500/50"
+              className="w-full px-3 py-2.5 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/50"
             />
             {specError ? (
-              <p className="text-xs font-mono text-rose-300 mt-1">✕ {specError}</p>
+              <p className="text-xs font-mono text-rose-400 mt-1">{specError}</p>
             ) : (
-              <p className="text-[11px] font-mono text-emerald-300 mt-1 truncate">
-                Deterministic SHA-256 spec_hash: {specHashHex}
+              <p className="text-[11px] font-mono text-zinc-400 mt-1 truncate">
+                Deterministic SHA-256 spec_hash: <span className="text-white">{specHashHex}</span>
               </p>
             )}
           </div>
@@ -490,10 +490,10 @@ export default function RegisterProviderTab({
             <button
               type="submit"
               disabled={submitting || !!specError}
-              className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-medium transition-colors disabled:opacity-50"
+              className="px-5 py-2.5 rounded-[4px] bg-white hover:bg-zinc-200 text-black text-xs font-mono font-medium transition-colors disabled:opacity-35"
             >
               {submitting
-                ? "Submitting on Devnet…"
+                ? "Submitting on Devnet..."
                 : existingProvider
                 ? "Sign & Update Public Registry Metadata"
                 : `Stake ${effectiveStakeSol.toFixed(4)} SOL & Register Provider`}
@@ -503,9 +503,9 @@ export default function RegisterProviderTab({
                 href={explorerTx(lastTxSig)}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs font-mono text-emerald-300 hover:underline"
+                className="text-xs font-mono text-zinc-200 hover:text-white hover:underline"
               >
-                View Registration Tx ↗
+                View Registration Tx -&gt;
               </a>
             )}
           </div>
@@ -513,18 +513,15 @@ export default function RegisterProviderTab({
       </div>
 
       <aside className="lg:col-span-4 space-y-4">
-        <div className="hynex-card rounded-2xl p-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-sm font-semibold text-white">
-              Bond Lifecycle
-            </h3>
-            <span className="text-[11px] font-mono text-teal-300">Hover steps</span>
-          </div>
-          <p className="text-xs text-zinc-400">
+        <article tabIndex={0} className="noir-panel rounded-md p-5 space-y-2.5">
+          <h3 className="text-[11px] font-mono uppercase tracking-[0.16em] text-zinc-400">
+            Bond Lifecycle
+          </h3>
+          <p className="text-xs text-zinc-400 leading-relaxed">
             Zero private keys collected. Registered providers appear publicly across the dashboard.
           </p>
           <HoverExpandDrawer>
-            <ul className="text-xs text-zinc-400 space-y-2 leading-relaxed list-disc pl-4 pt-2 border-t border-white/[0.06]">
+            <ul className="text-xs text-zinc-400 space-y-2 leading-relaxed list-disc pl-4 pt-2.5 border-t border-white/[0.07]">
               <li>
                 Signs <code className="font-mono text-zinc-200">register_provider</code> on Devnet, wrapping SOL stake into the vault.
               </li>
@@ -532,11 +529,11 @@ export default function RegisterProviderTab({
                 Canonical <code className="font-mono text-zinc-200">spec_hash</code> locks response verification rules immutably.
               </li>
               <li>
-                Replenish slashed bonds anytime via <strong>Top Up Bond</strong> on Providers.
+                Replenish slashed bonds anytime via <strong>Top Up SOL</strong> on Providers.
               </li>
             </ul>
           </HoverExpandDrawer>
-        </div>
+        </article>
       </aside>
     </section>
   );

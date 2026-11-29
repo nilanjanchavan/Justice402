@@ -372,55 +372,55 @@ export default function ArbiterTab({
   return (
     <section className="space-y-6">
       {/* Compact On-Chain Config Status Bar */}
-      <div className="hynex-card rounded-2xl px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
+      <div className="noir-panel rounded-md px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
         <span className="text-zinc-400">
-          Config Arbiter (<span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}…</span>)
+          Config Arbiter (<span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}...</span>)
         </span>
         <span className={signerStatusColor}>{signerStatusLabel}</span>
       </div>
 
       {!authToken ? (
-        <div className="max-w-xl hynex-card rounded-2xl p-6 space-y-5">
+        <div className="max-w-xl noir-panel rounded-md p-6 space-y-5">
           <div>
-            <h2 className="font-display text-base font-semibold text-white">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.16em] text-zinc-400">
               Password-Gated Arbiter Portal
             </h2>
-            <p className="text-xs text-zinc-400 mt-1">
+            <p className="text-xs text-zinc-400 mt-2 leading-relaxed">
               Restricted exclusively to the configured portal arbiter wallet{" "}
               <code className="font-mono text-zinc-200 break-all">
                 {authorizedArbiter ||
-                  (statusLoading ? "(checking backend…)" : "(unavailable)")}
+                  (statusLoading ? "(checking backend...)" : "(unavailable)")}
               </code>
-              , verified server-side via wallet signature + <code className="font-mono text-zinc-200">ARBITER_PORTAL_PASSWORD</code>.
+              , verified server-side via wallet signature and <code className="font-mono text-zinc-200">ARBITER_PORTAL_PASSWORD</code>.
             </p>
           </div>
 
-          <div className="bg-zinc-950/60 border border-white/10 rounded-lg p-3.5 text-xs font-mono space-y-2">
+          <div className="bg-black border border-white/[0.08] rounded-[4px] p-3.5 text-xs font-mono space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Connected Wallet</span>
+              <span className="text-zinc-400">Connected Wallet</span>
               {connected ? (
                 <span
                   className={
                     isAuthorizedWallet
-                      ? "text-emerald-300"
+                      ? "text-emerald-400"
                       : !authorizedArbiter
                       ? "text-zinc-400"
-                      : "text-rose-300"
+                      : "text-rose-400"
                   }
                 >
                   {isAuthorizedWallet
-                    ? `✓ Authorized (${connectedAddress.slice(0, 6)}…${connectedAddress.slice(-4)})`
+                    ? `Authorized (${connectedAddress.slice(0, 6)}...${connectedAddress.slice(-4)})`
                     : !authorizedArbiter
                     ? statusLoading
-                      ? "Checking backend…"
+                      ? "Checking backend..."
                       : "Portal wallet status unavailable"
-                    : `✕ Wrong Wallet (${connectedAddress.slice(0, 6)}…${connectedAddress.slice(-4)})`}
+                    : `Wrong Wallet (${connectedAddress.slice(0, 6)}...${connectedAddress.slice(-4)})`}
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={() => setVisible(true)}
-                  className="text-emerald-300 underline"
+                  className="text-white underline"
                 >
                   Connect Wallet
                 </button>
@@ -428,44 +428,44 @@ export default function ArbiterTab({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Backend Portal Wallet Env</span>
+              <span className="text-zinc-400">Backend Portal Wallet Env</span>
               <span
                 className={
                   statusLoading || statusError
                     ? "text-zinc-400"
                     : statusInfo?.portalWalletConfigured
-                    ? "text-emerald-300"
+                    ? "text-emerald-400"
                     : "text-amber-300"
                 }
               >
                 {statusLoading
-                  ? "Checking…"
+                  ? "Checking..."
                   : statusError
                   ? "Unavailable (backend unreachable)"
                   : statusInfo?.portalWalletConfigured && authorizedArbiter
-                  ? `✓ ${authorizedArbiter.slice(0, 6)}…${authorizedArbiter.slice(-4)}`
-                  : "⚠ Set ARBITER_PORTAL_WALLET on Render"}
+                  ? `${authorizedArbiter.slice(0, 6)}...${authorizedArbiter.slice(-4)}`
+                  : "Set ARBITER_PORTAL_WALLET on Render"}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Backend Portal Password Env</span>
+              <span className="text-zinc-400">Backend Portal Password Env</span>
               <span
                 className={
                   statusLoading || statusError
                     ? "text-zinc-400"
                     : statusInfo?.portalPasswordConfigured
-                    ? "text-emerald-300"
+                    ? "text-emerald-400"
                     : "text-amber-300"
                 }
               >
                 {statusLoading
-                  ? "Checking…"
+                  ? "Checking..."
                   : statusError
                   ? "Unavailable (backend unreachable)"
                   : statusInfo?.portalPasswordConfigured
-                  ? "✓ Configured"
-                  : "⚠ Set ARBITER_PORTAL_PASSWORD on Render"}
+                  ? "Configured"
+                  : "Set ARBITER_PORTAL_PASSWORD on Render"}
               </span>
             </div>
           </div>
@@ -474,7 +474,7 @@ export default function ArbiterTab({
             <div>
               <label
                 htmlFor="arbiter-portal-password"
-                className="block text-xs font-mono text-zinc-400 mb-1.5"
+                className="block text-[11px] font-mono text-zinc-400 mb-1.5"
               >
                 Arbiter Portal Password
               </label>
@@ -482,30 +482,30 @@ export default function ArbiterTab({
                 id="arbiter-portal-password"
                 type="password"
                 required
-                placeholder="Enter ARBITER_PORTAL_PASSWORD…"
+                placeholder="Enter ARBITER_PORTAL_PASSWORD"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-white/10 text-xs font-mono text-white focus:outline-none focus:border-emerald-500/50"
+                className="w-full px-3 py-2 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-white focus:outline-none focus:border-white/50"
               />
             </div>
 
             <button
               type="submit"
               disabled={unlocking || !isAuthorizedWallet}
-              className="w-full px-4 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono font-medium transition-colors disabled:opacity-50"
+              className="w-full px-4 py-2.5 rounded-[4px] bg-white hover:bg-zinc-200 text-black text-xs font-mono font-medium transition-colors disabled:opacity-35"
             >
               {unlocking
-                ? "Sign Challenge & Verify with Backend…"
-                : "🔓 Sign Challenge & Unlock Arbiter Workbench"}
+                ? "Signing Challenge..."
+                : "Sign Challenge & Unlock Arbiter Workbench"}
             </button>
           </form>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-white/[0.07]">
             <div className="flex items-center gap-3">
-              <span className="text-xs font-mono px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
-                🔓 Arbiter Authenticated ({authorizedArbiter.slice(0, 6)}…)
+              <span className="text-[11px] font-mono px-2.5 py-1 rounded-[3px] border border-emerald-500/35 text-emerald-300">
+                Arbiter Authenticated ({authorizedArbiter.slice(0, 6)}...)
               </span>
               <span className="text-xs font-mono text-zinc-400">
                 {openDisputes.length} open dispute(s)
@@ -516,14 +516,14 @@ export default function ArbiterTab({
               <button
                 type="button"
                 onClick={() => setShowResolved(!showResolved)}
-                className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-300 hover:bg-zinc-800"
+                className="px-3 py-1.5 rounded-[4px] border border-white/15 hover:border-white/40 text-xs font-mono text-zinc-300"
               >
                 {showResolved ? "Show Open Only" : `Show All (${disputes.length})`}
               </button>
               <button
                 type="button"
                 onClick={() => setAuthToken(null)}
-                className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-rose-300 hover:bg-zinc-800"
+                className="px-3 py-1.5 rounded-[4px] border border-white/15 hover:border-rose-400/50 text-xs font-mono text-rose-300"
               >
                 Lock Portal
               </button>
@@ -531,7 +531,7 @@ export default function ArbiterTab({
           </div>
 
           {visibleDisputes.length === 0 ? (
-            <div className="bg-zinc-900/40 border border-white/10 rounded-xl p-8 text-center text-xs font-mono text-zinc-400">
+            <div className="noir-panel rounded-md p-8 text-center text-xs font-mono text-zinc-400">
               No open disputes pending arbitration on Devnet.
             </div>
           ) : (
@@ -553,45 +553,45 @@ export default function ArbiterTab({
                 const isSettling = settlingPdas.has(d.pda);
 
                 return (
-                  <div
+                  <article
                     key={d.pda}
-                    className="hynex-card rounded-2xl p-5 space-y-4"
+                    className="noir-panel rounded-md p-5 space-y-4"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+                    <header className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1 text-xs font-mono">
-                        <div className="text-white font-semibold">
+                        <div className="text-white font-medium">
                           Dispute PDA: {d.pda}
                         </div>
                         <div className="text-zinc-400">
-                          Buyer: <span className="text-zinc-200">{d.buyer}</span> · Provider:{" "}
-                          <span className="text-zinc-200">{d.provider}</span>
+                          Buyer: <span className="text-zinc-300">{d.buyer}</span> · Provider:{" "}
+                          <span className="text-zinc-300">{d.provider}</span>
                         </div>
-                        <div className="text-zinc-400">
+                        <div className="text-zinc-400 tabular-nums">
                           Claim: <span className="text-white">{d.claimAmountSol.toFixed(4)} SOL</span> · Deposit:{" "}
-                          <span className="text-white">{d.depositAmountSol.toFixed(4)} SOL</span> · Evidence Hash:{" "}
-                          <span className="text-zinc-300">{d.evidenceHashHex.slice(0, 16)}…</span>
+                          <span className="text-white">{d.depositAmountSol.toFixed(4)} SOL</span> · Evidence:{" "}
+                          <span className="text-zinc-300">{d.evidenceHashHex.slice(0, 16)}...</span>
                         </div>
-                        <div className="text-zinc-400">
+                        <div className="text-zinc-400 tabular-nums">
                           Community Votes:{" "}
-                          <span className="text-emerald-300">Buyer {tally?.buyerVotes ?? 0}</span> ·{" "}
-                          <span className="text-sky-300">Provider {tally?.providerVotes ?? 0}</span>
+                          <span className="text-white">Buyer {tally?.buyerVotes ?? 0}</span> ·{" "}
+                          <span className="text-zinc-300">Provider {tally?.providerVotes ?? 0}</span>
                         </div>
                       </div>
 
                       <div className="text-right font-mono text-xs space-y-1">
                         <span
-                          className={`inline-block px-2.5 py-0.5 rounded ${
+                          className={`inline-block text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-[3px] border ${
                             d.status === "Open"
-                              ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                              ? "text-amber-300 border-amber-500/35"
                               : d.status === "BuyerWins"
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                              : "bg-zinc-800 text-zinc-300 border border-white/10"
+                              ? "text-emerald-300 border-emerald-500/35"
+                              : "text-zinc-400 border-white/15"
                           }`}
                         >
                           {d.status}
                         </span>
                         {isOpen && (
-                          <div className="text-[11px] text-zinc-400 space-y-0.5">
+                          <div className="text-[11px] text-zinc-400 space-y-0.5 tabular-nums">
                             <div>
                               {remainingSec > 0
                                 ? `Arbiter window: ${formatDuration(remainingSec)} left`
@@ -607,15 +607,15 @@ export default function ArbiterTab({
                           </div>
                         )}
                       </div>
-                    </div>
+                    </header>
 
                     {isOpen && (
-                      <div className="space-y-3 pt-3 border-t border-white/[0.06]">
+                      <div className="space-y-3 pt-3 border-t border-white/[0.07]">
                         {!cachedEvidence && (
                           <div>
                             <label
                               htmlFor={`evidence-${d.pda}`}
-                              className="block text-[11px] font-mono text-zinc-500 mb-1"
+                              className="block text-[11px] font-mono text-zinc-400 mb-1"
                             >
                               Optional Evidence JSON Override (if not auto-cached on server)
                             </label>
@@ -627,22 +627,22 @@ export default function ArbiterTab({
                               onChange={(e) =>
                                 setManualPayloads((p) => ({ ...p, [d.pda]: e.target.value }))
                               }
-                              className="w-full px-3 py-1.5 rounded bg-zinc-950 border border-white/10 text-xs font-mono text-zinc-200"
+                              className="w-full px-3 py-1.5 rounded-[4px] bg-black border border-white/15 text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/50"
                             />
                           </div>
                         )}
 
                         {audit?.hasEvidence && audit.auditReport && (
-                          <div className="bg-zinc-950/70 border border-white/10 rounded-lg p-3 space-y-2">
+                          <div className="bg-black border border-white/[0.08] rounded-[4px] p-3.5 space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                               <span className="text-zinc-400">Deterministic Audit Report</span>
                               <span
                                 className={
                                   audit.recommendedRuling === "BuyerWins"
-                                    ? "text-rose-300 font-semibold"
+                                    ? "text-rose-400 font-medium"
                                     : audit.recommendedRuling === "ProviderWins"
-                                    ? "text-emerald-300 font-semibold"
-                                    : "text-amber-300 font-semibold"
+                                    ? "text-emerald-400 font-medium"
+                                    : "text-amber-300 font-medium"
                                 }
                               >
                                 Recommended: {audit.recommendedRuling || "None (Commitment Mismatch)"}
@@ -659,34 +659,34 @@ export default function ArbiterTab({
                             type="button"
                             onClick={() => handleAuditPreview(d)}
                             disabled={isAuditing}
-                            className="px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs font-mono text-zinc-200 transition-colors disabled:opacity-50"
+                            className="px-3.5 py-2 rounded-[4px] border border-white/15 hover:border-white/40 text-xs font-mono text-zinc-200 transition-colors disabled:opacity-40"
                           >
-                            {isAuditing ? "Auditing…" : "🔍 Run Deterministic Audit"}
+                            {isAuditing ? "Auditing..." : "Run Deterministic Audit"}
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleSettleDispute(d, "BuyerWins")}
                             disabled={isSettling || remainingSec <= 0}
-                            className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-mono text-white font-medium transition-colors disabled:opacity-50"
+                            className="px-3.5 py-2 rounded-[4px] bg-white hover:bg-zinc-200 text-xs font-mono text-black font-medium transition-colors disabled:opacity-35"
                           >
                             {isSettling
-                              ? "Signing…"
-                              : "✓ Settle BuyerWins (Slash Provider)"}
+                              ? "Signing..."
+                              : "Settle BuyerWins (Slash Provider)"}
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleSettleDispute(d, "ProviderWins")}
                             disabled={isSettling || remainingSec <= 0}
-                            className="px-3 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-mono text-zinc-300 transition-colors disabled:opacity-50"
+                            className="px-3.5 py-2 rounded-[4px] border border-white/15 hover:border-white/40 text-xs font-mono text-zinc-300 transition-colors disabled:opacity-35"
                           >
-                            {isSettling ? "Signing…" : "Settle ProviderWins (Dismiss)"}
+                            {isSettling ? "Signing..." : "Settle ProviderWins (Dismiss)"}
                           </button>
                         </div>
                       </div>
                     )}
-                  </div>
+                  </article>
                 );
               })}
             </div>
