@@ -12,6 +12,7 @@ import {
 import { sha256, toHex } from "../lib/receipt-browser";
 import { MIN_INSURED_BOND_SOL, OnChainProvider } from "../lib/solana";
 import { useToast } from "./Toast";
+import { HoverExpandDrawer, HoverTopicBadge } from "./HoverPeek";
 
 const DEFAULT_PROVIDER_URL =
   process.env.NEXT_PUBLIC_PROVIDER_API_URL || "http://127.0.0.1:3402";
@@ -256,22 +257,23 @@ export default function RegisterProviderTab({
   );
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <div className="lg:col-span-8 bg-zinc-900/40 border border-white/10 rounded-xl p-6 space-y-5">
+    <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="lg:col-span-8 hynex-card rounded-2xl p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
-          <div>
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="font-display text-base font-semibold text-white">
-              Register On-Chain API Provider
+              Register API Provider
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Stake a SOL insurance bond directly from Phantom or Solflare and commit your API spec hash on Solana Devnet. Zero private keys are ever collected.
-            </p>
+            <HoverTopicBadge label="How bonding works" title="On-Chain Spec & Bond Rules">
+              <p>Your wallet signs <code className="text-teal-300">register_provider</code> on Devnet, staking SOL into the vault and binding your canonical <code className="text-teal-300">spec_hash</code>.</p>
+              <p>Keep at least <code className="text-teal-300">0.01 SOL</code> unslashed to stay Insured.</p>
+            </HoverTopicBadge>
           </div>
           {!connected && (
             <button
               type="button"
               onClick={() => setVisible(true)}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
+              className="px-3.5 py-1.5 rounded-full bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors"
             >
               Connect Wallet
             </button>
@@ -511,24 +513,29 @@ export default function RegisterProviderTab({
       </div>
 
       <aside className="lg:col-span-4 space-y-4">
-        <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-5 space-y-3">
-          <h3 className="font-display text-sm font-semibold text-white">
-            How Provider Bonding Works
-          </h3>
-          <ul className="text-xs text-zinc-400 space-y-2 leading-relaxed list-disc pl-4">
-            <li>
-              Your wallet signs <code className="font-mono text-zinc-200">register_provider</code> on Devnet, wrapping your initial SOL stake into the protocol vault.
-            </li>
-            <li>
-              Your canonical <code className="font-mono text-zinc-200">spec_hash</code> is stored immutably on-chain so buyers and the arbiter can verify every response.
-            </li>
-            <li>
-              Newly registered providers appear publicly in <strong>Providers</strong>, <strong>Live Playground</strong>, and the <strong>KPI Strip</strong>.
-            </li>
-            <li>
-              If disputes slash your bond below <code className="font-mono text-zinc-200">0.01 SOL</code>, use <strong>Top Up Bond</strong> on the Providers tab to regain Insured status.
-            </li>
-          </ul>
+        <div className="hynex-card rounded-2xl p-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-sm font-semibold text-white">
+              Bond Lifecycle
+            </h3>
+            <span className="text-[11px] font-mono text-teal-300">Hover steps</span>
+          </div>
+          <p className="text-xs text-zinc-400">
+            Zero private keys collected. Registered providers appear publicly across the dashboard.
+          </p>
+          <HoverExpandDrawer>
+            <ul className="text-xs text-zinc-400 space-y-2 leading-relaxed list-disc pl-4 pt-2 border-t border-white/[0.06]">
+              <li>
+                Signs <code className="font-mono text-zinc-200">register_provider</code> on Devnet, wrapping SOL stake into the vault.
+              </li>
+              <li>
+                Canonical <code className="font-mono text-zinc-200">spec_hash</code> locks response verification rules immutably.
+              </li>
+              <li>
+                Replenish slashed bonds anytime via <strong>Top Up Bond</strong> on Providers.
+              </li>
+            </ul>
+          </HoverExpandDrawer>
         </div>
       </aside>
     </section>

@@ -25,12 +25,7 @@ export default function RootLayout({
       <head>
         <meta name="color-scheme" content="dark" />
       </head>
-      <body className="min-h-screen font-sans text-zinc-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
-        {/* Persistent Demo Notice Banner */}
-        <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-1.5 text-center text-[11px] font-mono tracking-wide text-amber-200/90 flex items-center justify-center gap-2">
-          <span aria-hidden="true" className="text-amber-400">●</span>
-          <span>DEVNET / LOCALNET DEMO — NO REAL FUNDS AT RISK</span>
-        </div>
+      <body className="min-h-screen font-sans text-zinc-100 antialiased selection:bg-teal-500/30 selection:text-teal-200">
         {children}
       </body>
     </html>
