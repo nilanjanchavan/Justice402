@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey, Transaction } from "@solana/web3.js";
@@ -25,6 +25,7 @@ import {
 import { loadLiveRun, saveLiveRun } from "../lib/live-run";
 import { ToastProvider, useToast } from "../components/Toast";
 import type { DisputeVoteTallyInfo } from "../components/ArbiterTab";
+import { HoverExpandDrawer, HoverTopicBadge } from "../components/HoverPeek";
 
 const WalletProvider = dynamic(() => import("../components/WalletProvider"), { ssr: false });
 const WalletButton = dynamic(() => import("../components/WalletButton"), { ssr: false });
@@ -108,12 +109,13 @@ function DashboardInner({
   const [nowUnix, setNowUnix] = useState<number>(() => Math.floor(Date.now() / 1000));
   const [topUpAmounts, setTopUpAmounts] = useState<Record<string, string>>({});
   const [topUpLoadingWallet, setTopUpLoadingWallet] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   const { publicKey, connected, sendTransaction, signMessage, signTransaction } = useWallet();
   const { connection } = useConnection();
   const { toast } = useToast();
 
-  const tableCaptionId = useId();
   const loadSeqRef = useRef(0);
   const voteFetchSeqRef = useRef(0);
   const voteMutationEpochRef = useRef(0);
@@ -555,35 +557,134 @@ function DashboardInner({
   const programIdStr = PROGRAM_ID.toBase58();
   const hasLiveProviders = onChainProviders.length > 0;
   const hasLiveDisputes = onChainDisputes.length > 0;
+  const isSampleFallback = !hasLiveProviders && Boolean(chainError);
 
   const totalStakedSol = hasLiveProviders
     ? onChainProviders.reduce((acc, p) => acc + p.bondSol, 0)
-    : 0.15;
+    : isSampleFallback
+    ? 0.15
+    : 0;
+  const totalAvailSol = hasLiveProviders
+    ? onChainProviders.reduce((acc, p) => acc + availableBondSol(p), 0)
+    : isSampleFallback
+    ? 0.15
+    : 0;
   const totalSlashedSol = hasLiveProviders
     ? onChainProviders.reduce((acc, p) => acc + p.totalSlashedSol, 0)
-    : 0.01;
-  const providerCount = hasLiveProviders ? onChainProviders.length : 3;
-  const disputeCount = hasLiveDisputes ? onChainDisputes.length : 1;
+    : isSampleFallback
+    ? 0.01
+    : 0;
+  const providerCount = hasLiveProviders
+    ? onChainProviders.length
+    : isSampleFallback
+    ? 3
+    : 0;
+  const insuredCount = hasLiveProviders
+    ? onChainProviders.filter((p) => isProviderInsured(p)).length
+    : isSampleFallback
+    ? 3
+    : 0;
+  const insuredPct = providerCount > 0 ? Math.round((insuredCount / providerCount) * 100) : 0;
+  const coveragePillLabel =
+    chainLoading && !hasLiveProviders
+      ? "Syncing…"
+      : isSampleFallback
+      ? "Sample Data"
+      : providerCount === 0
+      ? "0 Providers"
+      : `${insuredPct}% Insured`;
+  const sidebarPoolBadge =
+    chainLoading && !hasLiveProviders
+      ? "Syncing"
+      : isSampleFallback
+      ? "Sample"
+      : providerCount === 0
+      ? "Empty"
+      : `${insuredPct}% Safe`;
+  const disputeCount = hasLiveDisputes
+    ? onChainDisputes.length
+    : chainError
+    ? 1
+    : 0;
   const openDisputeCount = onChainDisputes.filter((d) => d.status === "Open").length;
 
-  const tabs = [
-    { id: "playground", label: "⚡ Live x402 Playground" },
-    { id: "register", label: "+ Register Provider" },
-    { id: "timeline", label: "Execution Timeline" },
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredProviders = useMemo(() => {
+    if (!normalizedQuery) return onChainProviders;
+    return onChainProviders.filter((p) => {
+      const meta = mergedProviders.find((m) => m.wallet === p.wallet);
+      return (
+        p.wallet.toLowerCase().includes(normalizedQuery) ||
+        p.pda.toLowerCase().includes(normalizedQuery) ||
+        (meta?.name || "").toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [onChainProviders, mergedProviders, normalizedQuery]);
+
+  const filteredDisputes = useMemo(() => {
+    if (!normalizedQuery) return onChainDisputes;
+    return onChainDisputes.filter(
+      (d) =>
+        d.pda.toLowerCase().includes(normalizedQuery) ||
+        d.buyer.toLowerCase().includes(normalizedQuery) ||
+        d.provider.toLowerCase().includes(normalizedQuery) ||
+        d.status.toLowerCase().includes(normalizedQuery)
+    );
+  }, [onChainDisputes, normalizedQuery]);
+
+  type DashboardTabId =
+    | "playground"
+    | "register"
+    | "timeline"
+    | "providers"
+    | "disputes"
+    | "arbiter"
+    | "architecture";
+
+  const navGroups: Array<{
+    heading: string;
+    items: Array<{ id: DashboardTabId; icon: string; label: string; count?: string }>;
+  }> = [
     {
-      id: "providers",
-      label: `Providers (${hasLiveProviders ? onChainProviders.length : "Sample"})`,
+      heading: "MAIN",
+      items: [
+        { id: "playground", icon: "⚡", label: "Playground" },
+        {
+          id: "providers",
+          icon: "🛡",
+          label: "Providers",
+          count: hasLiveProviders ? String(onChainProviders.length) : undefined,
+        },
+        { id: "register", icon: "+", label: "Register" },
+        {
+          id: "disputes",
+          icon: "⚖",
+          label: "Disputes",
+          count: hasLiveDisputes ? String(onChainDisputes.length) : undefined,
+        },
+      ],
     },
     {
-      id: "disputes",
-      label: `Disputes (${hasLiveDisputes ? onChainDisputes.length : "Sample"})`,
+      heading: "INSIGHTS",
+      items: [
+        { id: "timeline", icon: "⏱", label: "Timeline" },
+        { id: "architecture", icon: "◈", label: "Architecture" },
+      ],
     },
     {
-      id: "arbiter",
-      label: openDisputeCount > 0 ? `⚖ Arbiter (${openDisputeCount} Open)` : "⚖ Arbiter",
+      heading: "GOVERNANCE",
+      items: [
+        {
+          id: "arbiter",
+          icon: "🔐",
+          label: "Arbiter",
+          count: openDisputeCount > 0 ? String(openDisputeCount) : undefined,
+        },
+      ],
     },
-    { id: "architecture", label: "Architecture" },
-  ] as const;
+  ];
+
+  const tabs = navGroups.flatMap((g) => g.items);
 
   const effectiveBuyerCloseWaitSec = Math.max(
     minBuyerCloseWaitSec,
@@ -601,765 +702,870 @@ function DashboardInner({
   };
 
   return (
-    <div className="w-full min-h-screen flex flex-col">
-      {/* Full-Width Top Navigation Bar */}
-      <header className="w-full border-b border-white/10 px-6 lg:px-10 py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Justice<span className="text-emerald-400">402</span>
-          </h1>
-          <span className="text-xs font-mono text-zinc-400">
-            v1.0 · {isLocalhostRpc ? "Localnet" : "Devnet"} · Bonded x402 Payment Insurance
-          </span>
-        </div>
-
-        {/* Utility Controls */}
-        <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-zinc-300">
-          <div className="inline-flex items-center bg-zinc-900 border border-white/10 rounded-lg p-0.5">
-            <button
-              type="button"
-              onClick={() => handleClusterSwitch("http://127.0.0.1:8899")}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
-                isLocalhostRpc
-                  ? "bg-zinc-800 text-white font-medium"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              Localhost
-            </button>
-            <button
-              type="button"
-              onClick={() => handleClusterSwitch("https://api.devnet.solana.com")}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
-                !isLocalhostRpc
-                  ? "bg-zinc-800 text-white font-medium"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              Devnet
-            </button>
-          </div>
-
-          <span className="text-zinc-700" aria-hidden="true">|</span>
-
-          <a
-            href={
-              isLocalhostRpc
-                ? `https://explorer.solana.com/address/${programIdStr}?cluster=custom&customUrl=${encodeURIComponent("http://127.0.0.1:8899")}`
-                : `https://explorer.solana.com/address/${programIdStr}?cluster=devnet`
-            }
-            target="_blank"
-            rel="noreferrer"
-            className="text-zinc-400 hover:text-emerald-300 transition-colors"
-            title={`Program ID: ${programIdStr}`}
-          >
-            {programIdStr.slice(0, 5)}…{programIdStr.slice(-4)} ↗
-          </a>
-
-          <span className="text-zinc-700" aria-hidden="true">|</span>
-
-          <span
-            className={`inline-flex items-center gap-1.5 ${
-              apiStatus === "online"
-                ? "text-emerald-300"
-                : apiStatus === "checking"
-                ? "text-amber-300"
-                : "text-zinc-400"
-            }`}
-            title={
-              apiStatus === "online"
-                ? `Connected to ${DEFAULT_PROVIDER_URL}`
-                : `Waiting for ${DEFAULT_PROVIDER_URL}/health`
-            }
-          >
-            <span
-              aria-hidden="true"
-              className={apiStatus === "checking" ? "animate-pulse" : ""}
-            >
-              {apiStatus === "online" ? "●" : apiStatus === "checking" ? "◌" : "○"}
-            </span>
-            <span>
-              {apiStatus === "online"
-                ? "API Online"
-                : apiStatus === "checking"
-                ? "API Connecting…"
-                : "API Offline"}
-            </span>
-          </span>
-
-          <span className="text-zinc-700" aria-hidden="true">|</span>
-
-          <WalletButton />
-
-          <button
-            type="button"
-            onClick={handleFullRefresh}
-            className="ml-1 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 transition-colors"
-            title="Refresh on-chain accounts"
-          >
-            {chainLoading ? "Syncing…" : "↻ Refresh"}
-          </button>
-        </div>
-      </header>
-
-      <main className="w-full flex-1 px-6 lg:px-10 py-6 space-y-6">
-        {/* Full-Width Unified KPI Strip */}
-        <section
-          aria-label="Protocol metrics"
-          className="grid grid-cols-2 lg:grid-cols-4 bg-zinc-900/50 border border-white/10 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-white/10"
+    <div className="min-h-screen w-full p-2 sm:p-4 lg:p-6">
+      <div className="max-w-[1460px] mx-auto rounded-[24px] border border-white/[0.08] bg-[#0a0d14]/90 backdrop-blur-xl shadow-[0_32px_90px_rgba(0,0,0,0.7)] flex flex-col lg:flex-row min-h-[calc(100vh-3rem)] overflow-hidden">
+        {/* LEFT HYNEX SIDEBAR (Desktop collapsible rail + Mobile strip) */}
+        <aside
+          className={`shrink-0 bg-[#0b0f18]/95 border-b lg:border-b-0 lg:border-r border-white/[0.07] flex flex-col justify-between transition-[width] duration-200 ${
+            sidebarCollapsed ? "lg:w-[76px]" : "lg:w-[236px]"
+          }`}
         >
-          <div className="p-4 sm:p-5">
-            <span className="text-xs text-zinc-400 block mb-1">Total Bond Staked</span>
-            <span className="font-display text-2xl font-semibold text-white tabular-nums">
-              {chainLoading && !hasLiveProviders ? "—" : totalStakedSol.toFixed(4)}{" "}
-              <span className="text-xs font-mono font-normal text-zinc-400">SOL</span>
-            </span>
-          </div>
-          <div className="p-4 sm:p-5">
-            <span className="text-xs text-zinc-400 block mb-1">Registered Providers</span>
-            <span className="font-display text-2xl font-semibold text-white tabular-nums">
-              {chainLoading && !hasLiveProviders ? "—" : providerCount}{" "}
-              <span className="text-xs font-mono font-normal text-zinc-500">
-                {chainLoading && !hasLiveProviders
-                  ? "syncing"
-                  : hasLiveProviders
-                  ? "on-chain"
-                  : "sample"}
-              </span>
-            </span>
-          </div>
-          <div className="p-4 sm:p-5">
-            <span className="text-xs text-zinc-400 block mb-1">Disputes Tracked</span>
-            <span className="font-display text-2xl font-semibold text-white tabular-nums">
-              {chainLoading && !hasLiveDisputes ? "—" : disputeCount}{" "}
-              <span className="text-xs font-mono font-normal text-zinc-500">
-                {chainLoading && !hasLiveDisputes
-                  ? "syncing"
-                  : hasLiveDisputes
-                  ? "on-chain"
-                  : "sample"}
-              </span>
-            </span>
-          </div>
-          <div className="p-4 sm:p-5">
-            <span className="text-xs text-zinc-400 block mb-1">Total Bond Slashed</span>
-            <span className="font-display text-2xl font-semibold text-rose-300 tabular-nums">
-              {chainLoading && !hasLiveProviders ? "—" : totalSlashedSol.toFixed(4)}{" "}
-              <span className="text-xs font-mono font-normal text-rose-300/70">SOL</span>
-            </span>
-          </div>
-        </section>
-
-        {chainError && (
-          <div
-            role="status"
-            className="bg-amber-950/30 border border-amber-500/30 text-amber-200 px-4 py-2.5 rounded-lg text-xs font-mono"
-          >
-            ⚠ RPC notice ({rpcUrl}): {chainError}. Showing sample fallback data.
-          </div>
-        )}
-
-        {/* Navigation Tabs */}
-        <div
-          role="tablist"
-          aria-label="Justice402 dashboard sections"
-          className="flex flex-nowrap overflow-x-auto gap-4 border-b border-white/10"
-        >
-          {tabs.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                id={`tab-${tab.id}`}
-                aria-selected={selected}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex-none px-2 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                  selected ? "text-white" : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* TAB 0: LIVE PLAYGROUND */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-playground"
-          hidden={activeTab !== "playground"}
-        >
-          {activeTab === "playground" && (
-            <PlaygroundTab
-              providers={mergedProviders}
-              onRefresh={handleFullRefresh}
-              onRunUpdate={handleRunUpdate}
-              onGoToProviders={() => setActiveTab("providers")}
-              onGoToDisputes={() => setActiveTab("disputes")}
-              isLocalhostRpc={isLocalhostRpc}
-            />
-          )}
-        </div>
-
-        {/* TAB 1: REGISTER PROVIDER */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-register"
-          hidden={activeTab !== "register"}
-        >
-          {activeTab === "register" && (
-            <RegisterProviderTab
-              onChainProviders={onChainProviders}
-              onRefresh={handleFullRefresh}
-              onGoToProviders={() => setActiveTab("providers")}
-              isLocalhostRpc={isLocalhostRpc}
-            />
-          )}
-        </div>
-
-        {/* TAB 2: EXECUTION TIMELINE */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-timeline"
-          hidden={activeTab !== "timeline"}
-        >
-          {activeTab === "timeline" && (
-            <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-8 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-                  <p className="text-xs font-mono text-zinc-400">
-                    {isUsingFallback
-                      ? `Trace source: ${demoData.network} Verified Proof · ${new Date(demoData.executedAt).toLocaleString()} (run Live Playground to trace your session)`
-                      : `Trace source: ${demoData.network} · ${new Date(demoData.executedAt).toLocaleString()}`}
-                  </p>
-                  <span className="text-xs font-mono text-emerald-300">
-                    {isUsingFallback ? "✓ Verified Devnet Proof" : "✓ Live Session Trace"}
-                  </span>
+          <div>
+            {/* Brand + Collapse Control */}
+            <div className="flex items-center justify-between px-4 py-4 border-b border-white/[0.06]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-400 to-emerald-600 flex items-center justify-center text-slate-950 font-display font-bold text-sm shrink-0 shadow-md shadow-teal-500/20">
+                  J4
                 </div>
-
-                <div className="divide-y divide-white/10 bg-zinc-900/40 border border-white/10 rounded-xl">
-                  {demoData.steps.map((s: StepRecord) => (
-                    <div key={s.step} className="p-5 sm:p-6">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1.5">
-                        <div className="flex items-baseline gap-3">
-                          <span className="font-mono text-xs text-zinc-500">
-                            {String(s.step).padStart(2, "0")}
-                          </span>
-                          <h3 className="font-display text-base font-semibold text-white">
-                            {s.title}
-                          </h3>
-                        </div>
-                        <span
-                          className={`font-mono text-xs ${
-                            s.status === "VIOLATION_DETECTED" ? "text-rose-300" : "text-emerald-300"
-                          }`}
-                        >
-                          {s.status === "VIOLATION_DETECTED" ? "✕ VIOLATION" : `✓ ${s.status}`}
-                        </span>
-                      </div>
-
-                      <p className="text-sm text-zinc-400 mb-4 pl-7 leading-relaxed">
-                        {s.description}
-                      </p>
-
-                      {s.details && (
-                        <dl className="pl-7 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs font-mono mb-3">
-                          {Object.entries(s.details).map(([k, v]) => (
-                            <div
-                              key={k}
-                              className="flex items-baseline justify-between gap-3 py-1 border-b border-white/[0.05]"
-                            >
-                              <dt className="text-zinc-500 shrink-0">{k}</dt>
-                              <dd
-                                className="text-zinc-200 truncate text-right"
-                                title={typeof v === "object" ? JSON.stringify(v) : String(v)}
-                              >
-                                {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-
-                      {s.txSignature && (
-                        <div className="pl-7 flex flex-wrap items-center justify-between gap-2 pt-2">
-                          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                            <span className="text-zinc-500">Tx:</span>
-                            <a
-                              href={explorerTxUrl(s.txSignature, s.explorerUrl)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-emerald-300 hover:underline break-all"
-                            >
-                              {s.txSignature.slice(0, 20)}…{s.txSignature.slice(-12)} ↗
-                            </a>
-                          </div>
-                          <CopyButton value={s.txSignature} label="transaction signature" />
-                        </div>
-                      )}
+                {!sidebarCollapsed && (
+                  <div className="min-w-0">
+                    <div className="font-display text-lg font-bold tracking-tight text-white leading-none">
+                      Justice<span className="text-teal-400">402</span>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-6">
-                <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-5 space-y-4">
-                  <h2 className="font-display text-sm font-semibold text-white">
-                    Cluster & Program State
-                  </h2>
-                  <dl className="space-y-2.5 text-xs font-mono">
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-zinc-500">RPC Endpoint</dt>
-                      <dd className="text-zinc-200 truncate">{rpcUrl}</dd>
+                    <div className="text-[10px] font-mono text-zinc-500 mt-1 truncate">
+                      x402 Insurance
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-zinc-500">Program ID</dt>
-                      <dd className="flex items-center gap-1.5 text-zinc-200">
-                        <span>{programIdStr.slice(0, 6)}…{programIdStr.slice(-4)}</span>
-                        <CopyButton value={programIdStr} label="program ID" />
-                      </dd>
-                    </div>
-                    {demoData.buyer && (
-                      <div className="flex items-center justify-between gap-2">
-                        <dt className="text-zinc-500">Last Buyer</dt>
-                        <dd className="flex items-center gap-1.5 text-zinc-200">
-                          <span>{demoData.buyer.slice(0, 6)}…{demoData.buyer.slice(-4)}</span>
-                          <CopyButton value={demoData.buyer} label="buyer wallet" />
-                        </dd>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-zinc-500">Receipt Format</dt>
-                      <dd className="text-zinc-200">249 bytes (Ed25519)</dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-sm font-semibold text-white">
-                      Provider API Health
-                    </h2>
-                    <span
-                      className={`text-xs font-mono ${
-                        providerHealth ? "text-emerald-300" : "text-zinc-500"
-                      }`}
-                    >
-                      {providerHealth ? "● Online" : "○ Offline"}
-                    </span>
                   </div>
-                  {providerHealth ? (
-                    <dl className="space-y-2 text-xs font-mono">
-                      <div className="flex items-center justify-between gap-2">
-                        <dt className="text-zinc-500">Endpoint</dt>
-                        <dd className="text-zinc-200 truncate">{DEFAULT_PROVIDER_URL}</dd>
-                      </div>
-                      {providerHealth.provider && (
-                        <div className="flex items-center justify-between gap-2">
-                          <dt className="text-zinc-500">Signer</dt>
-                          <dd className="text-zinc-200">
-                            {providerHealth.provider.slice(0, 6)}…{providerHealth.provider.slice(-4)}
-                          </dd>
-                        </div>
-                      )}
-                      {providerHealth.specHash && (
-                        <div className="flex items-center justify-between gap-2">
-                          <dt className="text-zinc-500">Spec Hash</dt>
-                          <dd className="text-zinc-300">
-                            {providerHealth.specHash.slice(0, 12)}…
-                          </dd>
-                        </div>
-                      )}
-                    </dl>
-                  ) : (
-                    <div className="space-y-2.5">
-                      <p className="text-xs text-zinc-400 leading-relaxed">
-                        {apiStatus === "checking"
-                          ? `Connecting to ${DEFAULT_PROVIDER_URL}/health (free-tier instances can take ~30s on cold start)…`
-                          : `Unable to reach ${DEFAULT_PROVIDER_URL}/health. If waking from sleep or using Brave Shields, allow the request and retry.`}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={refreshHealthAndRegistry}
-                        className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-[11px] font-mono text-zinc-200 transition-colors"
-                      >
-                        ↻ Retry API Health
-                      </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((c) => !c)}
+                className="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-zinc-400 hover:text-white text-xs font-mono transition-colors"
+                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              >
+                {sidebarCollapsed ? "»" : "«"}
+              </button>
+            </div>
+
+            {/* Grouped Navigation */}
+            <nav
+              role="tablist"
+              aria-label="Justice402 dashboard sections"
+              className="p-2.5 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible"
+            >
+              {navGroups.map((group) => (
+                <div key={group.heading} className="flex lg:flex-col gap-1 lg:mb-3">
+                  {!sidebarCollapsed && (
+                    <div className="hidden lg:block px-3 pt-1 pb-1 text-[10px] font-mono tracking-wider text-zinc-500 uppercase">
+                      {group.heading}
                     </div>
                   )}
-                </div>
-              </aside>
-            </section>
-          )}
-        </div>
-
-        {/* TAB 3: PROVIDERS (Public + Top Up Bond + Under-Bonded Badges) */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-providers"
-          hidden={activeTab !== "providers"}
-        >
-          {activeTab === "providers" && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
-                <p className="text-xs font-mono text-zinc-400">
-                  Registered provider bonds and immutable <code className="text-zinc-200">spec_hash</code> track records
-                </p>
-                <div className="flex items-center gap-3">
-                  <span
-                    className={`text-xs font-mono ${
-                      hasLiveProviders ? "text-emerald-300" : "text-amber-300"
-                    }`}
-                  >
-                    {hasLiveProviders ? `✓ Live RPC (${onChainProviders.length})` : "⚠ Sample Data"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("register")}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-medium transition-colors"
-                  >
-                    + Register Provider
-                  </button>
-                </div>
-              </div>
-
-              {hasLiveProviders ? (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                  {onChainProviders.map((p) => {
-                    const meta = mergedProviders.find((m) => m.wallet === p.wallet);
-                    const avail = availableBondSol(p);
-                    const insured = isProviderInsured(p);
-                    const isSlashed = p.disputesBuyerWon > 0 || p.totalSlashedSol > 0;
-                    const isOwner = connected && publicKey?.toBase58() === p.wallet;
-
+                  {group.items.map((tab) => {
+                    const selected = activeTab === tab.id;
                     return (
-                      <div
-                        key={p.pda}
-                        className="bg-zinc-900/40 border border-white/10 rounded-xl p-5 sm:p-6 space-y-4"
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        id={`tab-${tab.id}`}
+                        aria-selected={selected}
+                        onClick={() => setActiveTab(tab.id)}
+                        title={tab.label}
+                        className={`relative hynex-tab-pill flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap ${
+                          selected
+                            ? "hynex-nav-active text-white"
+                            : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.03]"
+                        }`}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-display text-sm font-semibold text-white truncate">
-                                  {meta?.name || `Provider ${p.wallet.slice(0, 6)}…`}
-                                </span>
-                                {isOwner && (
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                    Your Wallet
-                                  </span>
-                                )}
-                              </div>
-                              <div className="font-mono text-xs text-zinc-400 truncate mt-0.5">
-                                {p.wallet}
-                              </div>
-                              <div className="font-mono text-[11px] text-zinc-500 mt-0.5 truncate">
-                                PDA: {p.pda}
-                              </div>
-                            </div>
-                            <CopyButton value={p.wallet} label="provider wallet" />
-                          </div>
-
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span aria-hidden="true" className="text-sm shrink-0">
+                            {tab.icon}
+                          </span>
+                          {!sidebarCollapsed && <span className="truncate">{tab.label}</span>}
+                        </span>
+                        {!sidebarCollapsed && tab.count && (
                           <span
-                            className={`text-xs font-mono px-2 py-0.5 rounded border shrink-0 ${
-                              insured
-                                ? "text-emerald-300 border-emerald-500/30 bg-emerald-500/10"
-                                : "text-amber-300 border-amber-500/30 bg-amber-500/10"
+                            className={`hidden lg:inline-flex text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
+                              selected
+                                ? "bg-teal-400/20 text-teal-200"
+                                : "bg-white/[0.05] text-zinc-400"
                             }`}
                           >
-                            {insured ? "✓ Active / Insured" : "⚠ Under-Bonded (Needs Top-Up)"}
+                            {tab.count}
                           </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono pt-3 border-t border-white/[0.06]">
-                          <div>
-                            <span className="text-zinc-500 block mb-0.5">Available / Staked</span>
-                            <span className="text-white font-medium text-sm tabular-nums">
-                              {avail.toFixed(4)} / {p.bondSol.toFixed(4)} SOL
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-zinc-500 block mb-0.5">Locked / Open</span>
-                            <span className="text-zinc-200 font-medium text-sm tabular-nums">
-                              {p.lockedSol.toFixed(4)} SOL ({p.openDisputes})
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-zinc-500 block mb-0.5">Slashed</span>
-                            <span
-                              className={`font-medium text-sm tabular-nums ${
-                                isSlashed ? "text-rose-300" : "text-emerald-300"
-                              }`}
-                            >
-                              {p.disputesBuyerWon} ({p.totalSlashedSol.toFixed(4)} SOL)
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-zinc-500 block mb-0.5">Spec Hash</span>
-                            <span className="text-zinc-300 truncate block">
-                              {p.specHashHex.slice(0, 12)}…
-                            </span>
-                          </div>
-                        </div>
-
-                        {isOwner && (
-                          <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
-                            <label
-                              htmlFor={`topup-${p.wallet}`}
-                              className="text-xs font-mono text-zinc-400"
-                            >
-                              Top Up Bond:
-                            </label>
-                            <input
-                              id={`topup-${p.wallet}`}
-                              type="number"
-                              step="0.01"
-                              min="0.001"
-                              value={topUpAmounts[p.wallet] ?? "0.05"}
-                              onChange={(e) =>
-                                setTopUpAmounts((prev) => ({
-                                  ...prev,
-                                  [p.wallet]: e.target.value,
-                                }))
-                              }
-                              className="w-24 px-2.5 py-1 rounded bg-zinc-950 border border-white/10 text-xs font-mono text-white"
-                            />
-                            <span className="text-xs font-mono text-zinc-500">SOL</span>
-                            <button
-                              type="button"
-                              onClick={() => handleTopUpBond(p.wallet)}
-                              disabled={topUpLoadingWallet === p.wallet}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-medium transition-colors disabled:opacity-50"
-                            >
-                              {topUpLoadingWallet === p.wallet ? "Topping up…" : "+ Top Up Bond"}
-                            </button>
-                          </div>
                         )}
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
-              ) : (
-                <div className="text-xs font-mono text-zinc-400 p-6 bg-zinc-900/40 border border-white/10 rounded-xl">
-                  Connect to Solana Devnet or click Refresh to inspect live registered providers.
-                </div>
-              )}
-            </section>
-          )}
-        </div>
+              ))}
+            </nav>
+          </div>
 
-        {/* TAB 4: DISPUTES */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-disputes"
-          hidden={activeTab !== "disputes"}
-        >
-          {activeTab === "disputes" && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-                <p className="text-xs font-mono text-zinc-400">
-                  Community voting is open to connected wallets (excluding the dispute buyer &amp; provider) · Only the Arbiter (Arbiter tab) or the dispute Buyer (after 1 day minimum, by majority vote) can close an open dispute
+          {/* Bottom Sidebar Pool Card (Hynex "Upgrade" Style Promo Card) */}
+          {!sidebarCollapsed && (
+            <div className="hidden lg:block p-3.5">
+              <div className="hynex-card rounded-2xl p-3.5 space-y-2.5 bg-gradient-to-br from-teal-950/40 via-[#0d1422] to-[#0a0d14] border-teal-500/20">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-mono text-teal-300 font-semibold">
+                    Devnet Bond Pool
+                  </span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-teal-400/15 text-teal-300">
+                    {sidebarPoolBadge}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  {isSampleFallback
+                    ? "Showing sample metrics (RPC unavailable)."
+                    : providerCount === 0
+                    ? "No providers registered on this cluster yet."
+                    : `${insuredCount}/${providerCount} providers backed on Solana Devnet.`}
                 </p>
-                <span
-                  className={`text-xs font-mono ${
-                    hasLiveDisputes ? "text-emerald-300" : "text-amber-300"
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("register")}
+                  className="w-full py-1.5 rounded-xl bg-white/[0.06] hover:bg-teal-500/20 border border-white/10 hover:border-teal-400/35 text-xs font-mono text-zinc-200 transition-colors"
                 >
-                  {hasLiveDisputes ? `✓ Live RPC (${onChainDisputes.length})` : "⚠ Sample Data"}
-                </span>
+                  + Register Provider
+                </button>
+              </div>
+            </div>
+          )}
+        </aside>
+
+        {/* RIGHT MAIN WORKSPACE */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Compact Top Bar */}
+          <header className="px-5 lg:px-7 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <h1 className="font-display text-lg sm:text-xl font-semibold text-white truncate">
+                {tabs.find((t) => t.id === activeTab)?.label || "x402 Insurance"}
+              </h1>
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-[10px] font-mono text-amber-200">
+                <span aria-hidden="true" className="text-amber-400">●</span>
+                {isLocalhostRpc ? "Localnet Demo" : "Devnet Demo"}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono">
+              {/* Responsive Search Filter (always reachable + explicit clear control) */}
+              <div className="relative flex items-center">
+                <label htmlFor="dashboard-search" className="sr-only">
+                  Search providers or disputes
+                </label>
+                <input
+                  id="dashboard-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search wallet or PDA…"
+                  className="w-40 sm:w-48 xl:w-56 pr-7 px-3.5 py-1.5 rounded-full bg-white/[0.03] border border-white/10 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-teal-400/50"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search filter"
+                    className="absolute right-2.5 text-zinc-400 hover:text-white text-xs"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
 
-              <div
-                tabIndex={0}
-                role="region"
-                aria-labelledby={tableCaptionId}
-                className="table-wrapper bg-zinc-900/40 border border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-400/50"
+              {/* Cluster Pill Switcher */}
+              <div className="inline-flex items-center bg-white/[0.03] border border-white/10 rounded-full p-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleClusterSwitch("http://127.0.0.1:8899")}
+                  className={`px-2.5 py-1 rounded-full transition-colors ${
+                    isLocalhostRpc
+                      ? "bg-white/10 text-white font-medium"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Local
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleClusterSwitch("https://api.devnet.solana.com")}
+                  className={`px-2.5 py-1 rounded-full transition-colors ${
+                    !isLocalhostRpc
+                      ? "bg-white/10 text-white font-medium"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Devnet
+                </button>
+              </div>
+
+              {/* Compact Hoverable API Health Pill */}
+              <HoverTopicBadge
+                label={
+                  apiStatus === "online"
+                    ? "API Online"
+                    : apiStatus === "checking"
+                    ? "API Syncing"
+                    : "API Offline"
+                }
+                badgeClassName={
+                  apiStatus === "online"
+                    ? "text-teal-300 border-teal-500/30 bg-teal-500/10"
+                    : apiStatus === "checking"
+                    ? "text-amber-300 border-amber-500/30 bg-amber-500/10"
+                    : "text-zinc-400 border-white/10 bg-white/[0.03]"
+                }
+                title="Provider & Voting API Status"
+                align="right"
               >
-                <table className="disputes-table w-full text-left text-xs sm:text-sm font-mono">
-                  <caption id={tableCaptionId} className="sr-only">
-                    On-chain disputes, community votes, and settlement payouts
-                  </caption>
-                  <thead className="bg-zinc-950/90 text-zinc-400 border-b border-white/10">
-                    <tr>
-                      <th scope="col" className="p-4 font-medium">Dispute PDA</th>
-                      <th scope="col" className="p-4 font-medium">Claim / Deposit</th>
-                      <th scope="col" className="p-4 font-medium">Community Votes</th>
-                      <th scope="col" className="p-4 font-medium">Status</th>
-                      <th scope="col" className="p-4 font-medium">Voting &amp; Close Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10">
-                    {hasLiveDisputes ? (
-                      onChainDisputes.map((d) => {
-                        const tally = voteTallies[d.pda] || {
-                          buyerVotes: 0,
-                          providerVotes: 0,
-                          totalVotes: 0,
-                        };
-                        const connectedAddr = publicKey?.toBase58() || "";
-                        const isBuyer = Boolean(connectedAddr && connectedAddr === d.buyer);
-                        const isParty = Boolean(
-                          connectedAddr &&
-                            (connectedAddr === d.buyer || connectedAddr === d.provider)
-                        );
-                        const unlockAt = d.openedAt + effectiveBuyerCloseWaitSec;
-                        const remainingSec = Math.max(0, unlockAt - nowUnix);
-                        const minWaitMet = remainingSec === 0;
-                        const totalVotes = tally.buyerVotes + tally.providerVotes;
-                        const buyerPct =
-                          totalVotes > 0 ? Math.round((tally.buyerVotes / totalVotes) * 100) : 50;
-                        const isTied =
-                          totalVotes > 0 && tally.buyerVotes === tally.providerVotes;
-                        const majorityLabel =
-                          totalVotes === 0
-                            ? "No votes yet"
-                            : isTied
-                            ? `Tied (${tally.buyerVotes}-${tally.providerVotes})`
-                            : tally.buyerVotes > tally.providerVotes
-                            ? `BuyerWins (${tally.buyerVotes}-${tally.providerVotes})`
-                            : `ProviderWins (${tally.providerVotes}-${tally.buyerVotes})`;
+                <div className="font-mono text-[11px] space-y-1">
+                  <div className="text-zinc-400 truncate">URL: {DEFAULT_PROVIDER_URL}</div>
+                  {providerHealth?.provider && (
+                    <div className="text-zinc-300 truncate">
+                      Signer: {providerHealth.provider.slice(0, 8)}…{providerHealth.provider.slice(-6)}
+                    </div>
+                  )}
+                  <a
+                    href={
+                      isLocalhostRpc
+                        ? `https://explorer.solana.com/address/${programIdStr}?cluster=custom&customUrl=${encodeURIComponent("http://127.0.0.1:8899")}`
+                        : `https://explorer.solana.com/address/${programIdStr}?cluster=devnet`
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block text-teal-300 hover:underline pt-1"
+                  >
+                    Program {programIdStr.slice(0, 6)}…{programIdStr.slice(-4)} ↗
+                  </a>
+                </div>
+              </HoverTopicBadge>
+
+              <button
+                type="button"
+                onClick={handleFullRefresh}
+                className="px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-zinc-200 transition-colors"
+                title="Refresh on-chain accounts"
+              >
+                {chainLoading ? "…" : "↻"}
+              </button>
+
+              <WalletButton />
+            </div>
+          </header>
+
+          <main className="flex-1 p-5 lg:p-7 space-y-6">
+            {/* HYNEX 2-CARD HERO BENTO STRIP */}
+            <section aria-label="Protocol metrics" className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+              {/* Left Wide Obsidian Card */}
+              <div className="xl:col-span-7 hynex-card rounded-[20px] p-5 sm:p-6 flex flex-col justify-between gap-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className="text-xs text-zinc-400">Bond Coverage Balance</span>
+                      <HoverTopicBadge label="Vault Info" title="On-Chain Bond Mechanics" align="left">
+                        <p>
+                          Providers stake SOL into the shared SPL vault. Available bond ={" "}
+                          <code className="text-teal-300">staked - locked</code>.
+                        </p>
+                        <p className="text-[11px] font-mono text-zinc-400">
+                          Min Insured Threshold: 0.0100 SOL
+                        </p>
+                      </HoverTopicBadge>
+                    </div>
+                    <div className="font-display text-3xl sm:text-4xl font-bold text-white tabular-nums tracking-tight">
+                      {chainLoading && !hasLiveProviders ? "—" : totalStakedSol.toFixed(4)}{" "}
+                      <span className="text-sm font-mono font-normal text-zinc-400">SOL</span>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10 text-xs font-mono text-teal-300 shrink-0">
+                    {coveragePillLabel}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-white/[0.07]">
+                  <div>
+                    <div className="text-xs text-zinc-400 mb-1">Registered Providers</div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-display text-xl font-semibold text-white tabular-nums">
+                        {chainLoading && !hasLiveProviders ? "—" : providerCount}
+                        <span className="text-xs font-mono text-zinc-500 font-normal ml-1.5">
+                          ({totalAvailSol.toFixed(2)} avail)
+                        </span>
+                      </span>
+                      {/* Overlapping Provider Avatar Badges with hover preview */}
+                      <div className="flex -space-x-2">
+                        {mergedProviders.slice(0, 4).map((m, idx) => {
+                          const ringColor =
+                            m.badge === "lying"
+                              ? "border-rose-400/70 bg-rose-950/90 text-rose-200"
+                              : m.badge === "subtle"
+                              ? "border-amber-400/70 bg-amber-950/90 text-amber-200"
+                              : "border-teal-400/70 bg-teal-950/90 text-teal-200";
+                          return (
+                            <span
+                              key={m.wallet}
+                              title={`${m.name} (${m.chainState ? availableBondSol(m.chainState).toFixed(4) : "0"} SOL)`}
+                              className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-[10px] font-mono font-bold transition-transform hover:-translate-y-0.5 ${ringColor}`}
+                              style={{ zIndex: 10 - idx }}
+                            >
+                              {m.name.slice(0, 1).toUpperCase()}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 sm:border-l sm:border-white/[0.07] sm:pl-4">
+                    <div>
+                      <div className="text-xs text-zinc-400 mb-1">Total Bond Slashed</div>
+                      <div className="font-display text-xl font-semibold text-rose-300 tabular-nums">
+                        {chainLoading && !hasLiveProviders ? "—" : totalSlashedSol.toFixed(4)}{" "}
+                        <span className="text-xs font-mono font-normal text-rose-300/70">SOL</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("register")}
+                      className="px-3.5 py-2 rounded-full bg-white/[0.07] hover:bg-teal-500/20 border border-white/15 hover:border-teal-400/40 text-xs font-mono text-white transition-colors shrink-0"
+                    >
+                      + Add Provider
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Warm Burnt-Amber Accent Card (Hynex Wellness Card Equivalent) */}
+              <div className="xl:col-span-5 rounded-[20px] p-5 sm:p-6 bg-gradient-to-br from-[#783115]/90 via-[#3d190e]/95 to-[#120d11] border border-amber-500/25 shadow-xl flex flex-col justify-between gap-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-display text-3xl font-bold text-white tabular-nums">
+                      {chainLoading && !hasLiveDisputes ? "—" : openDisputeCount}
+                      <span className="text-sm font-mono font-normal text-amber-200/80 ml-2">
+                        Open Dispute{openDisputeCount === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-100/75 mt-1">
+                      {disputeCount} total disputes tracked on Devnet
+                    </p>
+                  </div>
+                  <HoverTopicBadge
+                    label="1d Voting Rule"
+                    badgeClassName="border-white/15 bg-black/30 text-amber-100"
+                    title="Community Voting & Arbiter Rules"
+                    align="right"
+                  >
+                    Anyone except buyer/provider can vote on open disputes. Only the Arbiter (anytime) or Buyer (after 1 day minimum by majority vote) can close.
+                  </HoverTopicBadge>
+                </div>
+
+                {/* Inner Dark Translucent Glass Strip */}
+                <div className="bg-black/35 backdrop-blur-md border border-white/10 rounded-2xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="flex items-center gap-2 text-zinc-200">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />
+                      Dispute Window
+                    </span>
+                    <span className="text-zinc-300">{onChainConfig?.disputeWindowSec ?? 300}s</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="flex items-center gap-2 text-zinc-200">
+                      <span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />
+                      Buyer Vote-Close Lock
+                    </span>
+                    <span className="text-zinc-300">24h (1 day min)</span>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("disputes")}
+                      className="flex-1 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-mono text-white transition-colors"
+                    >
+                      View Disputes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("arbiter")}
+                      className="flex-1 py-1.5 rounded-full bg-black/40 hover:bg-black/60 border border-white/10 text-xs font-mono text-amber-200 transition-colors"
+                    >
+                      ⚖ Arbiter
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {chainError && (
+              <div
+                role="status"
+                className="bg-amber-950/30 border border-amber-500/30 text-amber-200 px-4 py-2.5 rounded-xl text-xs font-mono"
+              >
+                ⚠ RPC notice ({rpcUrl}): {chainError}. Showing sample fallback data.
+              </div>
+            )}
+
+            {/* TAB 0: LIVE PLAYGROUND */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-playground"
+              hidden={activeTab !== "playground"}
+            >
+              {activeTab === "playground" && (
+                <PlaygroundTab
+                  providers={mergedProviders}
+                  onRefresh={handleFullRefresh}
+                  onRunUpdate={handleRunUpdate}
+                  onGoToProviders={() => setActiveTab("providers")}
+                  onGoToDisputes={() => setActiveTab("disputes")}
+                  isLocalhostRpc={isLocalhostRpc}
+                />
+              )}
+            </div>
+
+            {/* TAB 1: REGISTER PROVIDER */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-register"
+              hidden={activeTab !== "register"}
+            >
+              {activeTab === "register" && (
+                <RegisterProviderTab
+                  onChainProviders={onChainProviders}
+                  onRefresh={handleFullRefresh}
+                  onGoToProviders={() => setActiveTab("providers")}
+                  isLocalhostRpc={isLocalhostRpc}
+                />
+              )}
+            </div>
+
+            {/* TAB 2: EXECUTION TIMELINE (Minimal + Hover Drawer Details) */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-timeline"
+              hidden={activeTab !== "timeline"}
+            >
+              {activeTab === "timeline" && (
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  <div className="lg:col-span-8 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-zinc-400">
+                        {isUsingFallback ? "Verified Devnet Proof · Hover steps for traces" : "Live Session Trace · Hover steps for details"}
+                      </span>
+                      <span className="text-xs font-mono text-teal-300">
+                        {demoData.network}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {demoData.steps.map((s: StepRecord) => (
+                        <div key={s.step} className="hynex-card rounded-2xl p-4 sm:p-5">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="font-mono text-xs px-2 py-0.5 rounded-full bg-white/[0.05] text-zinc-300">
+                                {String(s.step).padStart(2, "0")}
+                              </span>
+                              <h3 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+                                {s.title}
+                              </h3>
+                            </div>
+                            <span
+                              className={`font-mono text-xs shrink-0 ${
+                                s.status === "VIOLATION_DETECTED" ? "text-rose-300" : "text-teal-300"
+                              }`}
+                            >
+                              {s.status === "VIOLATION_DETECTED" ? "✕ VIOLATION" : `✓ ${s.status}`}
+                            </span>
+                          </div>
+
+                          <HoverExpandDrawer>
+                            <div className="pt-3 mt-3 border-t border-white/[0.06] space-y-3">
+                              <p className="text-xs text-zinc-400 leading-relaxed">{s.description}</p>
+                              {s.details && (
+                                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs font-mono">
+                                  {Object.entries(s.details).map(([k, v]) => (
+                                    <div
+                                      key={k}
+                                      className="flex items-baseline justify-between gap-3 py-1 border-b border-white/[0.05]"
+                                    >
+                                      <dt className="text-zinc-500 shrink-0">{k}</dt>
+                                      <dd className="text-zinc-200 truncate text-right">
+                                        {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              )}
+                              {s.txSignature && (
+                                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                                  <a
+                                    href={explorerTxUrl(s.txSignature, s.explorerUrl)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-teal-300 hover:underline truncate"
+                                  >
+                                    Tx: {s.txSignature.slice(0, 14)}…{s.txSignature.slice(-10)} ↗
+                                  </a>
+                                  <CopyButton value={s.txSignature} label="transaction signature" />
+                                </div>
+                              )}
+                            </div>
+                          </HoverExpandDrawer>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <aside className="lg:col-span-4 space-y-4">
+                    <div className="hynex-card rounded-2xl p-5 space-y-3">
+                      <h2 className="font-display text-sm font-semibold text-white">
+                        Cluster Snapshot
+                      </h2>
+                      <dl className="space-y-2 text-xs font-mono">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-zinc-500">Program</dt>
+                          <dd className="flex items-center gap-1.5 text-zinc-200">
+                            <span>{programIdStr.slice(0, 6)}…{programIdStr.slice(-4)}</span>
+                            <CopyButton value={programIdStr} label="program ID" />
+                          </dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-zinc-500">Receipt</dt>
+                          <dd className="text-zinc-200">249B Ed25519</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="text-zinc-500">API Health</dt>
+                          <dd className={providerHealth ? "text-teal-300" : "text-zinc-400"}>
+                            {providerHealth ? "● Online" : "○ Pending"}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                  </aside>
+                </section>
+              )}
+            </div>
+
+            {/* TAB 3: PROVIDERS (Hynex Minimal Cards + Hover Reveal Metrics) */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-providers"
+              hidden={activeTab !== "providers"}
+            >
+              {activeTab === "providers" && (
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs font-mono text-zinc-400">
+                      Registered Devnet bond pools · Hover any provider card for PDAs, spec hash, and slash history
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("register")}
+                      className="px-3.5 py-1.5 rounded-full bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-mono font-semibold transition-colors"
+                    >
+                      + Register Provider
+                    </button>
+                  </div>
+
+                  {filteredProviders.length > 0 ? (
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                      {filteredProviders.map((p) => {
+                        const meta = mergedProviders.find((m) => m.wallet === p.wallet);
+                        const avail = availableBondSol(p);
+                        const insured = isProviderInsured(p);
+                        const isSlashed = p.disputesBuyerWon > 0 || p.totalSlashedSol > 0;
+                        const isOwner = connected && publicKey?.toBase58() === p.wallet;
+                        const coverageRatio =
+                          p.bondSol > 0 ? Math.min(100, Math.round((avail / p.bondSol) * 100)) : 0;
 
                         return (
-                          <tr key={d.pda} className="hover:bg-white/[0.02] transition-colors align-top">
-                            <th scope="row" className="p-4 text-zinc-100 font-medium text-left">
-                              <div className="flex items-center gap-2">
-                                <a
-                                  href={
-                                    isLocalhostRpc
-                                      ? `https://explorer.solana.com/address/${d.pda}?cluster=custom&customUrl=${encodeURIComponent("http://127.0.0.1:8899")}`
-                                      : `https://explorer.solana.com/address/${d.pda}?cluster=devnet`
-                                  }
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="hover:text-emerald-300 transition-colors"
+                          <div key={p.pda} className="hynex-card rounded-2xl p-5 space-y-3">
+                            {/* Always-visible minimal summary */}
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div
+                                  className={`w-9 h-9 rounded-full flex items-center justify-center font-mono text-xs font-bold shrink-0 ${
+                                    insured
+                                      ? "bg-teal-500/15 text-teal-300 border border-teal-400/30"
+                                      : "bg-amber-500/15 text-amber-300 border border-amber-400/30"
+                                  }`}
                                 >
-                                  {d.pda.slice(0, 8)}…{d.pda.slice(-6)} ↗
-                                </a>
-                                <CopyButton value={d.pda} label="dispute PDA" />
-                              </div>
-                              <div className="text-[11px] font-normal text-zinc-500 mt-0.5">
-                                Buyer: {d.buyer.slice(0, 6)}…{d.buyer.slice(-4)}
-                              </div>
-                              <div className="text-[11px] font-normal text-zinc-500">
-                                Provider: {d.provider.slice(0, 6)}…{d.provider.slice(-4)}
-                              </div>
-                            </th>
-                            <td className="p-4 tabular-nums text-zinc-300">
-                              <div>{d.claimAmountSol.toFixed(4)} SOL claim</div>
-                              <div className="text-[11px] text-zinc-500">
-                                {d.depositAmountSol.toFixed(4)} SOL deposit
-                              </div>
-                            </td>
-                            <td className="p-4 min-w-[180px]">
-                              <div className="space-y-1.5">
-                                <div className="flex items-center justify-between text-[11px]">
-                                  <span className="text-emerald-300">
-                                    Buyer: {tally.buyerVotes}
-                                  </span>
-                                  <span className="text-sky-300">
-                                    Provider: {tally.providerVotes}
-                                  </span>
+                                  {(meta?.name || p.wallet).slice(0, 2).toUpperCase()}
                                 </div>
-                                <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden flex">
-                                  <div
-                                    className="bg-emerald-500 h-full transition-all"
-                                    style={{
-                                      width: `${totalVotes === 0 ? 0 : buyerPct}%`,
-                                    }}
-                                  />
-                                  <div
-                                    className="bg-sky-500 h-full transition-all"
-                                    style={{
-                                      width: `${totalVotes === 0 ? 0 : 100 - buyerPct}%`,
-                                    }}
-                                  />
-                                </div>
-                                {tally.viewerVote && (
-                                  <div className="text-[10px] text-zinc-400">
-                                    Your vote:{" "}
-                                    <span className="text-zinc-200 font-semibold">
-                                      {tally.viewerVote === "buyer" ? "Buyer" : "Provider"}
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-display text-sm font-semibold text-white truncate">
+                                      {meta?.name || `Provider ${p.wallet.slice(0, 6)}…`}
                                     </span>
+                                    {isOwner && (
+                                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-teal-500/15 text-teal-300">
+                                        You
+                                      </span>
+                                    )}
                                   </div>
-                                )}
+                                  <div className="font-mono text-[11px] text-zinc-500">
+                                    {p.wallet.slice(0, 6)}…{p.wallet.slice(-4)}
+                                  </div>
+                                </div>
                               </div>
-                            </td>
-                            <td className="p-4">
+
                               <span
-                                className={`text-xs ${
-                                  d.status === "BuyerWins"
-                                    ? "text-emerald-300"
-                                    : d.status === "Open"
-                                    ? "text-amber-300"
-                                    : "text-zinc-300"
+                                className={`text-[11px] font-mono px-2.5 py-0.5 rounded-full border shrink-0 ${
+                                  insured
+                                    ? "text-teal-300 border-teal-400/30 bg-teal-500/10"
+                                    : "text-amber-300 border-amber-400/30 bg-amber-500/10"
                                 }`}
                               >
-                                {d.status === "BuyerWins"
-                                  ? "✓ BuyerWins"
-                                  : d.status === "Open"
-                                  ? "⧗ Open"
-                                  : d.status}
+                                {insured ? "✓ Insured" : "⚠ Under-Bonded"}
                               </span>
-                            </td>
-                            <td className="p-4 text-white font-medium">
-                              {d.status === "BuyerWins" || d.status === "TimedOut" ? (
-                                `${(d.claimAmountSol + d.depositAmountSol).toFixed(4)} SOL (Claim + Deposit)`
-                              ) : d.status === "Open" ? (
-                                <div className="space-y-2">
+                            </div>
+
+                            {/* Clean Hynex Bond Bar */}
+                            <div className="space-y-1.5 font-mono text-xs">
+                              <div className="flex items-center justify-between text-zinc-400">
+                                <span>Available Bond</span>
+                                <span className="text-white tabular-nums">
+                                  {avail.toFixed(4)} / {p.bondSol.toFixed(4)} SOL
+                                </span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all ${
+                                    insured ? "bg-teal-400" : "bg-amber-400"
+                                  }`}
+                                  style={{ width: `${coverageRatio}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Hover/Focus Expanded Details */}
+                            <HoverExpandDrawer>
+                              <div className="pt-3 border-t border-white/[0.06] space-y-2.5 font-mono text-[11px]">
+                                <div className="grid grid-cols-3 gap-2">
+                                  <div>
+                                    <span className="text-zinc-500 block">Locked</span>
+                                    <span className="text-zinc-200">{p.lockedSol.toFixed(4)} SOL ({p.openDisputes})</span>
+                                  </div>
+                                  <div>
+                                    <span className="text-zinc-500 block">Slashed</span>
+                                    <span className={isSlashed ? "text-rose-300" : "text-teal-300"}>
+                                      {p.disputesBuyerWon} ({p.totalSlashedSol.toFixed(3)} SOL)
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-zinc-500 block">Spec Hash</span>
+                                    <span className="text-zinc-300">{p.specHashHex.slice(0, 10)}…</span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-zinc-400">
+                                  <span className="truncate">Wallet: {p.wallet}</span>
+                                  <CopyButton value={p.wallet} label="provider wallet" />
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-zinc-400">
+                                  <span className="truncate">PDA: {p.pda}</span>
+                                  <CopyButton value={p.pda} label="provider PDA" />
+                                </div>
+                              </div>
+                            </HoverExpandDrawer>
+
+                            {isOwner && (
+                              <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
+                                <input
+                                  id={`topup-${p.wallet}`}
+                                  type="number"
+                                  step="0.01"
+                                  min="0.001"
+                                  aria-label={`Top up amount for ${meta?.name || p.wallet}`}
+                                  value={topUpAmounts[p.wallet] ?? "0.05"}
+                                  onChange={(e) =>
+                                    setTopUpAmounts((prev) => ({
+                                      ...prev,
+                                      [p.wallet]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-24 px-2.5 py-1 rounded-full bg-zinc-950 border border-white/10 text-xs font-mono text-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleTopUpBond(p.wallet)}
+                                  disabled={topUpLoadingWallet === p.wallet}
+                                  className="px-3 py-1 rounded-full bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-mono font-semibold transition-colors disabled:opacity-50"
+                                >
+                                  {topUpLoadingWallet === p.wallet ? "Topping up…" : "+ Top Up SOL"}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="hynex-card rounded-2xl p-6 text-xs font-mono text-zinc-400">
+                      {hasLiveProviders
+                        ? `No providers matching "${searchQuery}".`
+                        : "Connect to Solana Devnet or click Refresh to inspect live providers."}
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+
+            {/* TAB 4: DISPUTES (Hynex Claim History Style Cards + Community Voting) */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-disputes"
+              hidden={activeTab !== "disputes"}
+            >
+              {activeTab === "disputes" && (
+                <section className="space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-mono text-zinc-400">
+                      Claim History &amp; Community Voting · Hover any card for parties &amp; PDA links
+                    </p>
+                    <span className={`text-xs font-mono ${hasLiveDisputes ? "text-teal-300" : "text-amber-300"}`}>
+                      {hasLiveDisputes ? `✓ ${filteredDisputes.length} On-Chain` : "⚠ Sample"}
+                    </span>
+                  </div>
+
+                  {hasLiveDisputes ? (
+                    filteredDisputes.length > 0 ? (
+                      <div className="space-y-3">
+                        {filteredDisputes.map((d) => {
+                          const tally = voteTallies[d.pda] || {
+                            buyerVotes: 0,
+                            providerVotes: 0,
+                            totalVotes: 0,
+                          };
+                          const connectedAddr = publicKey?.toBase58() || "";
+                          const isBuyer = Boolean(connectedAddr && connectedAddr === d.buyer);
+                          const isParty = Boolean(
+                            connectedAddr &&
+                              (connectedAddr === d.buyer || connectedAddr === d.provider)
+                          );
+                          const unlockAt = d.openedAt + effectiveBuyerCloseWaitSec;
+                          const remainingSec = Math.max(0, unlockAt - nowUnix);
+                          const minWaitMet = remainingSec === 0;
+                          const totalVotes = tally.buyerVotes + tally.providerVotes;
+                          const buyerPct =
+                            totalVotes > 0 ? Math.round((tally.buyerVotes / totalVotes) * 100) : 50;
+                          const isTied =
+                            totalVotes > 0 && tally.buyerVotes === tally.providerVotes;
+                          const majorityLabel =
+                            totalVotes === 0
+                              ? "No votes yet"
+                              : isTied
+                              ? `Tied (${tally.buyerVotes}-${tally.providerVotes})`
+                              : tally.buyerVotes > tally.providerVotes
+                              ? `BuyerWins (${tally.buyerVotes}-${tally.providerVotes})`
+                              : `ProviderWins (${tally.providerVotes}-${tally.buyerVotes})`;
+
+                          return (
+                            <div
+                              key={d.pda}
+                              className="hynex-card rounded-2xl p-4 sm:p-5 space-y-3"
+                            >
+                              {/* Hynex Claim Row Header + 4 Scannable Metrics */}
+                              <div className="flex flex-wrap items-center justify-between gap-4">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                      d.status === "BuyerWins"
+                                        ? "bg-emerald-400"
+                                        : d.status === "Open"
+                                        ? "bg-amber-400 animate-pulse"
+                                        : "bg-zinc-400"
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="font-mono text-sm font-semibold text-white">
+                                    {d.pda.slice(0, 6)}…{d.pda.slice(-5)}
+                                  </span>
+                                  <span
+                                    className={`text-[11px] font-mono px-2.5 py-0.5 rounded-full border ${
+                                      d.status === "BuyerWins"
+                                        ? "text-emerald-300 border-emerald-500/30 bg-emerald-500/10"
+                                        : d.status === "Open"
+                                        ? "text-amber-300 border-amber-500/30 bg-amber-500/10"
+                                        : "text-zinc-300 border-white/10 bg-white/[0.04]"
+                                    }`}
+                                  >
+                                    {d.status}
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-5 font-mono text-xs flex-1 max-w-2xl">
+                                  <div>
+                                    <span className="text-zinc-500 block text-[10px]">Claim</span>
+                                    <span className="text-white tabular-nums">
+                                      {d.claimAmountSol.toFixed(4)} SOL
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-zinc-500 block text-[10px]">
+                                      Community Votes ({tally.buyerVotes}B / {tally.providerVotes}P)
+                                    </span>
+                                    <div className="w-28 h-1.5 mt-1.5 rounded-full bg-white/[0.07] overflow-hidden flex">
+                                      <div
+                                        className="bg-teal-400 h-full transition-all"
+                                        style={{ width: `${totalVotes === 0 ? 0 : buyerPct}%` }}
+                                      />
+                                      <div
+                                        className="bg-sky-400 h-full transition-all"
+                                        style={{ width: `${totalVotes === 0 ? 0 : 100 - buyerPct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="hidden sm:block text-right">
+                                    <span className="text-zinc-500 block text-[10px]">Settlement</span>
+                                    <span className="text-zinc-200">
+                                      {d.status === "Open"
+                                        ? minWaitMet
+                                          ? "1d Wait Met"
+                                          : `Locks ${formatCountdown(remainingSec)}`
+                                        : d.status === "BuyerWins" || d.status === "TimedOut"
+                                        ? `${(d.claimAmountSol + d.depositAmountSol).toFixed(4)} SOL`
+                                        : "Deposit Forfeited"}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Interactive Open Dispute Controls (always reachable cleanly) */}
+                              {d.status === "Open" && (
+                                <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5">
                                   {isApiClusterMismatch ? (
-                                    <div className="text-[11px] font-normal text-amber-300">
-                                      Backend voting/buyer-close API targets Devnet. Switch cluster selector to Devnet.
-                                    </div>
+                                    <span className="text-[11px] font-mono text-amber-300">
+                                      Switch cluster pill to Devnet to vote or close.
+                                    </span>
                                   ) : !connected ? (
-                                    <div className="text-[11px] font-normal text-zinc-400">
+                                    <span className="text-[11px] font-mono text-zinc-400">
                                       Connect another wallet to vote Buyer or Provider.
-                                    </div>
+                                    </span>
                                   ) : isParty ? (
-                                    <div className="text-[11px] font-normal text-zinc-400">
+                                    <span className="text-[11px] font-mono text-zinc-400">
                                       {isBuyer
-                                        ? "You raised this dispute (parties cannot self-vote)."
-                                        : "You are the disputed provider (parties cannot self-vote)."}
-                                    </div>
+                                        ? "Buyer cannot self-vote · Close unlocks after 1 day."
+                                        : "Disputed provider cannot self-vote."}
+                                    </span>
                                   ) : (
                                     <div className="flex flex-wrap items-center gap-2">
                                       <button
                                         type="button"
                                         onClick={() => handleCastVote(d.pda, "buyer")}
                                         disabled={votingKey !== null}
-                                        className={`px-2.5 py-1 rounded text-xs font-mono transition-colors disabled:opacity-50 ${
+                                        className={`px-3 py-1 rounded-full text-xs font-mono transition-colors disabled:opacity-50 ${
                                           tally.viewerVote === "buyer"
-                                            ? "bg-emerald-600 text-white"
-                                            : "bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30"
+                                            ? "bg-teal-500 text-slate-950 font-semibold"
+                                            : "bg-teal-500/15 hover:bg-teal-500/25 text-teal-200 border border-teal-400/30"
                                         }`}
                                       >
-                                        {votingKey === `${d.pda}:buyer`
-                                          ? "Signing…"
-                                          : "👍 Vote Buyer"}
+                                        {votingKey === `${d.pda}:buyer` ? "Signing…" : "👍 Vote Buyer"}
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => handleCastVote(d.pda, "provider")}
                                         disabled={votingKey !== null}
-                                        className={`px-2.5 py-1 rounded text-xs font-mono transition-colors disabled:opacity-50 ${
+                                        className={`px-3 py-1 rounded-full text-xs font-mono transition-colors disabled:opacity-50 ${
                                           tally.viewerVote === "provider"
-                                            ? "bg-sky-600 text-white"
-                                            : "bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30"
+                                            ? "bg-sky-500 text-slate-950 font-semibold"
+                                            : "bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/30"
                                         }`}
                                       >
-                                        {votingKey === `${d.pda}:provider`
-                                          ? "Signing…"
-                                          : "👍 Vote Provider"}
+                                        {votingKey === `${d.pda}:provider` ? "Signing…" : "👍 Vote Provider"}
                                       </button>
                                     </div>
                                   )}
-
-                                  <div className="text-[11px] font-normal text-zinc-400">
-                                    {minWaitMet
-                                      ? `✓ 1-day minimum met · Majority: ${majorityLabel}`
-                                      : `Buyer close unlocks in ${formatCountdown(remainingSec)} · Arbiter can settle anytime`}
-                                  </div>
 
                                   {isBuyer && (
                                     <div className="flex flex-wrap items-center gap-2">
@@ -1373,17 +1579,17 @@ function DashboardInner({
                                           totalVotes === 0 ||
                                           isTied
                                         }
-                                        className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono transition-colors disabled:opacity-40"
+                                        className="px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono transition-colors disabled:opacity-40"
                                       >
                                         {closingPdas.has(d.pda)
-                                          ? "Signing Close…"
+                                          ? "Signing…"
                                           : !minWaitMet
-                                          ? `Close Locked (${formatCountdown(remainingSec)})`
+                                          ? `Close in ${formatCountdown(remainingSec)}`
                                           : totalVotes === 0
-                                          ? "Close Needs Community Votes"
+                                          ? "Needs Votes"
                                           : isTied
-                                          ? "Close Locked (Vote Tied)"
-                                          : `🗳 Close by Vote (${majorityLabel})`}
+                                          ? "Vote Tied"
+                                          : `🗳 Close (${majorityLabel})`}
                                       </button>
                                       {minWaitMet &&
                                         totalVotes === 0 &&
@@ -1393,109 +1599,145 @@ function DashboardInner({
                                             type="button"
                                             onClick={() => handleClaimTimeout(d)}
                                             disabled={claimingPdas.has(d.pda)}
-                                            className="px-2.5 py-1 rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-100 text-xs font-mono transition-colors disabled:opacity-50"
+                                            className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-zinc-100 text-xs font-mono transition-colors disabled:opacity-50"
                                           >
                                             {claimingPdas.has(d.pda)
                                               ? "Claiming…"
-                                              : "⏱ Claim Timeout Refund (No Votes)"}
+                                              : "⏱ Timeout Refund"}
                                           </button>
                                         )}
                                     </div>
                                   )}
                                 </div>
-                              ) : (
-                                "0.0000 SOL (Deposit Forfeited)"
                               )}
-                            </td>
-                          </tr>
-                        );
-                      })
+
+                              {/* Sleek Hover/Focus Expanded Dispute Details */}
+                              <HoverExpandDrawer>
+                                <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <span>Buyer: {d.buyer.slice(0, 6)}…{d.buyer.slice(-4)}</span>
+                                    <span>Provider: {d.provider.slice(0, 6)}…{d.provider.slice(-4)}</span>
+                                    <span>Deposit: {d.depositAmountSol.toFixed(4)} SOL</span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <a
+                                      href={
+                                        isLocalhostRpc
+                                          ? `https://explorer.solana.com/address/${d.pda}?cluster=custom&customUrl=${encodeURIComponent("http://127.0.0.1:8899")}`
+                                          : `https://explorer.solana.com/address/${d.pda}?cluster=devnet`
+                                      }
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-teal-300 hover:underline"
+                                    >
+                                      Explorer ↗
+                                    </a>
+                                    <CopyButton value={d.pda} label="dispute PDA" />
+                                  </div>
+                                </div>
+                              </HoverExpandDrawer>
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : (
-                      <tr>
-                        <th scope="row" className="p-4 text-zinc-100 font-medium text-left">
-                          8vKYbW2Qo…jf98M (Sample)
-                        </th>
-                        <td className="p-4 text-zinc-300">0.0100 / 0.0100 SOL</td>
-                        <td className="p-4 text-zinc-300">Buyer 3 · Provider 0</td>
-                        <td className="p-4 text-emerald-300">✓ BuyerWins</td>
-                        <td className="p-4 text-white font-medium">
-                          0.0200 SOL (Claim + Deposit)
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-        </div>
+                      <div className="hynex-card rounded-2xl p-6 text-xs font-mono text-zinc-400">
+                        No disputes matching &ldquo;{searchQuery}&rdquo;.
+                      </div>
+                    )
+                  ) : (
+                    <div className="hynex-card rounded-2xl p-5 flex items-center justify-between font-mono text-xs text-zinc-300">
+                      <span>8vKYbW2Qo…jf98M (Sample)</span>
+                      <span className="text-emerald-300">✓ BuyerWins · 0.0200 SOL</span>
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
 
-        {/* TAB 5: PASSWORD-GATED ARBITER PORTAL */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-arbiter"
-          hidden={activeTab !== "arbiter"}
-        >
-          {activeTab === "arbiter" && (
-            <ArbiterTab
-              disputes={onChainDisputes}
-              voteTallies={voteTallies}
-              minBuyerCloseWaitSec={minBuyerCloseWaitSec}
-              onChainConfig={onChainConfig}
-              onRefresh={handleFullRefresh}
-              onRunUpdate={handleRunUpdate}
-              isLocalhostRpc={isLocalhostRpc}
-            />
-          )}
-        </div>
+            {/* TAB 5: PASSWORD-GATED ARBITER PORTAL */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-arbiter"
+              hidden={activeTab !== "arbiter"}
+            >
+              {activeTab === "arbiter" && (
+                <ArbiterTab
+                  disputes={onChainDisputes}
+                  voteTallies={voteTallies}
+                  minBuyerCloseWaitSec={minBuyerCloseWaitSec}
+                  onChainConfig={onChainConfig}
+                  onRefresh={handleFullRefresh}
+                  onRunUpdate={handleRunUpdate}
+                  isLocalhostRpc={isLocalhostRpc}
+                />
+              )}
+            </div>
 
-        {/* TAB 6: ARCHITECTURE */}
-        <div
-          role="tabpanel"
-          aria-labelledby="tab-architecture"
-          hidden={activeTab !== "architecture"}
-        >
-          {activeTab === "architecture" && (
-            <section className="bg-zinc-900/40 border border-white/10 rounded-xl p-6 lg:p-8 space-y-6 text-sm text-zinc-300">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-white mb-2">
-                  Why Justice402 is Insurance, Not Escrow
-                </h2>
-                <p className="leading-relaxed text-zinc-400 max-w-3xl">
-                  Traditional API escrow locks funds during HTTP execution, adding latency and custody risk. Justice402 preserves instant x402 V2 settlement: buyers pay directly, and providers back their service guarantees with an on-chain SOL bond.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-white/10">
-                <div>
-                  <h3 className="font-display font-medium text-white mb-1.5">
-                    Provider-Signed Receipts
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    249-byte Ed25519 receipts commit to the request, response, price, spec hash, and timestamp.
-                  </p>
-                </div>
-                <div>
-                  <h3 className="font-display font-medium text-white mb-1.5">
-                    Deterministic Spec Audits
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    JSON Schema, numeric ranges, and freshness rules are checked against the on-chain{" "}
-                    <code className="font-mono text-zinc-200">spec_hash</code>.
-                  </p>
-                </div>
-                <div>
-                  <h3 className="font-display font-medium text-white mb-1.5">
-                    Human Arbiter & Timeout
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    An arbiter reviews evidence against the committed spec before signing rulings; permissionless timeouts protect buyers if the arbiter stalls.
-                  </p>
-                </div>
-              </div>
-            </section>
-          )}
+            {/* TAB 6: ARCHITECTURE (Minimal Headline + Hover Breakdown) */}
+            <div
+              role="tabpanel"
+              aria-labelledby="tab-architecture"
+              hidden={activeTab !== "architecture"}
+            >
+              {activeTab === "architecture" && (
+                <section className="space-y-4">
+                  <div className="hynex-card rounded-2xl p-6 space-y-2">
+                    <h2 className="font-display text-lg font-semibold text-white">
+                      Insurance, Not Escrow
+                    </h2>
+                    <p className="text-sm text-zinc-400 max-w-2xl">
+                      Buyers settle instant x402 payments directly. Hover each pillar below for protocol details.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {[
+                      {
+                        num: "01",
+                        title: "249-Byte Receipts",
+                        summary: "Ed25519 binary receipts verified natively.",
+                        detail:
+                          "Fixed 249-byte little-endian receipts bind request, response, price, spec_hash, and timestamp; open_dispute introspects Solana's Ed25519 precompile with u16::MAX guards.",
+                      },
+                      {
+                        num: "02",
+                        title: "Deterministic Audits",
+                        summary: "Off-chain JSON verified against on-chain spec_hash.",
+                        detail:
+                          "JSON Schema (AJV), numerical range bounds, and freshness rules are verified deterministically without needing to store heavy schemas in Solana rent.",
+                      },
+                      {
+                        num: "03",
+                        title: "1-Day Community & Arbiter",
+                        summary: "Neutral community voting plus Arbiter Portal.",
+                        detail:
+                          "Authorized Arbiters settle anytime during 24h; otherwise non-party wallets vote Buyer vs Provider and the Buyer settles by majority after 1 day minimum.",
+                      },
+                    ].map((card) => (
+                      <div key={card.num} className="hynex-card rounded-2xl p-5 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-mono text-teal-300">
+                          <span>{card.num}</span>
+                          <span className="text-zinc-500">Hover details</span>
+                        </div>
+                        <h3 className="font-display text-base font-semibold text-white">
+                          {card.title}
+                        </h3>
+                        <p className="text-xs text-zinc-400">{card.summary}</p>
+                        <HoverExpandDrawer>
+                          <p className="pt-3 mt-2 border-t border-white/[0.06] text-xs text-zinc-300 leading-relaxed">
+                            {card.detail}
+                          </p>
+                        </HoverExpandDrawer>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

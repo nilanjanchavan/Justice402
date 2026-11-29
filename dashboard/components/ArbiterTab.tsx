@@ -372,16 +372,15 @@ export default function ArbiterTab({
   return (
     <section className="space-y-6">
       {/* Compact On-Chain Config Status Bar */}
-      <div className="bg-zinc-900/50 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
+      <div className="hynex-card rounded-2xl px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
         <span className="text-zinc-400">
-          On-Chain Config Arbiter (
-          <span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}…</span>):
+          Config Arbiter (<span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}…</span>)
         </span>
         <span className={signerStatusColor}>{signerStatusLabel}</span>
       </div>
 
       {!authToken ? (
-        <div className="max-w-xl bg-zinc-900/50 border border-white/10 rounded-xl p-6 space-y-5">
+        <div className="max-w-xl hynex-card rounded-2xl p-6 space-y-5">
           <div>
             <h2 className="font-display text-base font-semibold text-white">
               Password-Gated Arbiter Portal
@@ -556,7 +555,7 @@ export default function ArbiterTab({
                 return (
                   <div
                     key={d.pda}
-                    className="bg-zinc-900/40 border border-white/10 rounded-xl p-5 space-y-4"
+                    className="hynex-card rounded-2xl p-5 space-y-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="space-y-1 text-xs font-mono">
