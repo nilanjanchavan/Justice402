@@ -1537,4 +1537,153 @@ describe("justice402 program test suite", () => {
     const diff = new BN(providerTokenAfter.amount.toString()).sub(new BN(providerTokenBefore.amount.toString()));
     expect(diff.toString()).to.equal(withdrawAmount.toString());
   });
+
+  it("20. update_config & buyer_close_dispute: enforces timing, buyer/arbiter signers, and majority settlement", async () => {
+    // Non-arbiter cannot update config
+    let unauthErr: any = null;
+    try {
+      await program.methods
+        .updateConfig(null, new BN(86400), null)
+        .accounts({
+          arbiter: attackerWallet.publicKey,
+          config: configPda,
+        })
+        .signers([attackerWallet])
+        .rpc();
+    } catch (err: any) {
+      unauthErr = err;
+    }
+    expect(unauthErr, "Non-arbiter updateConfig must fail").to.not.be.null;
+    expect(getErrorMessage(unauthErr)).to.include("UnauthorizedArbiter");
+
+    // Configured arbiter can update resolveTimeout to 1 day (86400s) and back to test value
+    await program.methods
+      .updateConfig(null, new BN(86400), null)
+      .accounts({
+        arbiter: arbiter.publicKey,
+        config: configPda,
+      })
+      .signers([arbiter])
+      .rpc();
+
+    let cfg: any = await program.account.config.fetch(configPda);
+    expect(cfg.resolveTimeout.toString()).to.equal("86400");
+
+    // Open dispute 901 for 10 USDC while 86400s timeout is active so immediate close fails deterministically
+    const receipt = createTestReceipt({ nonce: 901, price: new BN(10_000_000) });
+    const canonicalBytes = encodeReceipt(receipt);
+    const receiptHash = hashReceipt(canonicalBytes);
+    const [disputePda] = PublicKey.findProgramAddressSync(
+      [Buffer.from("dispute"), receiptHash],
+      program.programId
+    );
+    const sig = signEd25519(canonicalBytes, providerWallet.secretKey);
+    const ed25519Ix = Ed25519Program.createInstructionWithPublicKey({
+      publicKey: providerWallet.publicKey.toBytes(),
+      message: canonicalBytes,
+      signature: sig,
+    });
+    const openIx = await program.methods
+      .openDispute(toAnchorReceipt(receipt), Array.from(Buffer.alloc(32, 9)))
+      .accounts({
+        buyer: buyerWallet.publicKey,
+        provider: providerPda,
+        buyerRecord: getBuyerRecordPda(buyerWallet.publicKey),
+        dispute: disputePda,
+        config: configPda,
+        vault: vaultPda,
+        buyerTokenAccount,
+        instructionsSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+    await sendTx(new Transaction().add(ed25519Ix).add(openIx), [buyerWallet]);
+
+    // Immediate buyer_close_dispute must fail with TimeoutNotReached
+    let earlyCloseErr: any = null;
+    try {
+      await program.methods
+        .buyerCloseDispute({ providerWins: {} }, Array.from(Buffer.alloc(32, 4)))
+        .accounts({
+          buyer: buyerWallet.publicKey,
+          arbiter: arbiter.publicKey,
+          config: configPda,
+          dispute: disputePda,
+          provider: providerPda,
+          buyerRecord: getBuyerRecordPda(buyerWallet.publicKey),
+          vault: vaultPda,
+          buyerTokenAccount,
+          tokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .signers([buyerWallet, arbiter])
+        .rpc();
+    } catch (err: any) {
+      earlyCloseErr = err;
+    }
+    expect(earlyCloseErr, "buyer_close_dispute before minimum window must fail").to.not.be.null;
+    expect(getErrorMessage(earlyCloseErr)).to.include("TimeoutNotReached");
+
+    // Restore RESOLVE_TIMEOUT (3s) so localnet timeout expiry test completes quickly
+    await program.methods
+      .updateConfig(null, RESOLVE_TIMEOUT, null)
+      .accounts({
+        arbiter: arbiter.publicKey,
+        config: configPda,
+      })
+      .signers([arbiter])
+      .rpc();
+
+    cfg = await program.account.config.fetch(configPda);
+    expect(cfg.resolveTimeout.toString()).to.equal(RESOLVE_TIMEOUT.toString());
+
+    const disputeAcct: any = await program.account.dispute.fetch(disputePda);
+    await waitForTimestamp(
+      Number(disputeAcct.openedAt.toString()) + Number(RESOLVE_TIMEOUT.toString())
+    );
+
+    // Non-buyer signer cannot close via buyer_close_dispute
+    let wrongBuyerErr: any = null;
+    try {
+      await program.methods
+        .buyerCloseDispute({ providerWins: {} }, Array.from(Buffer.alloc(32, 4)))
+        .accounts({
+          buyer: attackerWallet.publicKey,
+          arbiter: arbiter.publicKey,
+          config: configPda,
+          dispute: disputePda,
+          provider: providerPda,
+          buyerRecord: getBuyerRecordPda(buyerWallet.publicKey),
+          vault: vaultPda,
+          buyerTokenAccount,
+          tokenProgram: TOKEN_PROGRAM_ID,
+        })
+        .signers([attackerWallet, arbiter])
+        .rpc();
+    } catch (err: any) {
+      wrongBuyerErr = err;
+    }
+    expect(wrongBuyerErr, "Wrong buyer must fail").to.not.be.null;
+    expect(getErrorMessage(wrongBuyerErr)).to.include("UnauthorizedBuyer");
+
+    // Wait-elapsed + valid buyer & arbiter settles ProviderWins cleanly
+    await program.methods
+      .buyerCloseDispute({ providerWins: {} }, Array.from(Buffer.alloc(32, 4)))
+      .accounts({
+        buyer: buyerWallet.publicKey,
+        arbiter: arbiter.publicKey,
+        config: configPda,
+        dispute: disputePda,
+        provider: providerPda,
+        buyerRecord: getBuyerRecordPda(buyerWallet.publicKey),
+        vault: vaultPda,
+        buyerTokenAccount,
+        tokenProgram: TOKEN_PROGRAM_ID,
+      })
+      .signers([buyerWallet, arbiter])
+      .rpc();
+
+    const closedDispute: any = await program.account.dispute.fetch(disputePda);
+    expect(Object.keys(closedDispute.status)[0]).to.equal("providerWins");
+  });
 });

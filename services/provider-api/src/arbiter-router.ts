@@ -560,9 +560,25 @@ export function createArbiterRouter(options: ArbiterRouterOptions = {}): Router 
     }
   });
 
-  // POST /arbiter/resolve — verify & sign resolve_dispute on Devnet
+  // POST /arbiter/resolve — verify & sign resolve_dispute on Devnet (Portal Arbiter ONLY)
   router.post("/resolve", async (req: Request, res: Response) => {
     try {
+      const portalToken = req.headers["x-arbiter-token"] as string | undefined;
+      const walletHeader = req.headers["x-arbiter-wallet"] as string | undefined;
+      const authorized = verifyPortalToken(
+        portalToken,
+        walletHeader,
+        getPortalWallet(),
+        process.env.ARBITER_PORTAL_PASSWORD
+      );
+      if (!authorized) {
+        res.status(401).json({
+          error:
+            "Unauthorized arbiter settlement. Only the authenticated Arbiter (via Arbiter tab) or Buyer (after 1 day by majority vote) can close disputes.",
+        });
+        return;
+      }
+
       const {
         disputePda: disputePdaStr,
         responsePayload,
@@ -578,20 +594,6 @@ export function createArbiterRouter(options: ArbiterRouterOptions = {}): Router 
 
       const isManualOverride = rulingOverride !== undefined;
       if (isManualOverride) {
-        const portalToken = req.headers["x-arbiter-token"] as string | undefined;
-        const walletHeader = req.headers["x-arbiter-wallet"] as string | undefined;
-        const ok = verifyPortalToken(
-          portalToken,
-          walletHeader,
-          getPortalWallet(),
-          process.env.ARBITER_PORTAL_PASSWORD
-        );
-        if (!ok) {
-          res.status(401).json({
-            error: "Unauthorized manual arbiter ruling. Authenticate in the Arbiter tab first.",
-          });
-          return;
-        }
         if (rulingOverride !== "BuyerWins" && rulingOverride !== "ProviderWins") {
           res.status(400).json({ error: "rulingOverride must be BuyerWins or ProviderWins" });
           return;

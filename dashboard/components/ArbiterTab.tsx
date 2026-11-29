@@ -20,14 +20,35 @@ interface ArbiterStatusInfo {
   onChainConfigMatchesPortal: boolean;
 }
 
+export interface DisputeVoteTallyInfo {
+  buyerVotes: number;
+  providerVotes: number;
+  totalVotes: number;
+  viewerVote?: "buyer" | "provider";
+}
+
+function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${rem}s`;
+  return `${rem}s`;
+}
+
 export default function ArbiterTab({
   disputes,
+  voteTallies,
+  minBuyerCloseWaitSec,
   onChainConfig,
   onRefresh,
   onRunUpdate,
   isLocalhostRpc,
 }: {
   disputes: OnChainDispute[];
+  voteTallies?: Record<string, DisputeVoteTallyInfo>;
+  minBuyerCloseWaitSec?: number;
   onChainConfig: OnChainConfig | null;
   onRefresh: () => void;
   onRunUpdate: (runData: any) => void;
@@ -220,12 +241,12 @@ export default function ArbiterTab({
       return;
     }
 
-    const resolveTimeout = onChainConfig?.resolveTimeoutSec || 180;
+    const resolveTimeout = onChainConfig?.resolveTimeoutSec || 86400;
     const deadline = dispute.openedAt + resolveTimeout;
     if (Math.floor(Date.now() / 1000) >= deadline) {
       toast({
         type: "warning",
-        text: "Resolve timeout elapsed for this dispute — use Claim Timeout Refund instead.",
+        text: "Arbiter resolve window elapsed — Buyer can now close via community vote on the Disputes tab.",
       });
       return;
     }
@@ -319,35 +340,44 @@ export default function ArbiterTab({
   const configMatchesPortal = Boolean(
     configKnown && authorizedArbiter && resolvedConfigArbiter === authorizedArbiter
   );
+  const backendSignerReady = Boolean(
+    configKnown &&
+      statusInfo?.configured &&
+      statusInfo?.arbiterWallet &&
+      statusInfo.arbiterWallet === resolvedConfigArbiter
+  );
+  const signerStatusLabel = !configKnown
+    ? statusLoading
+      ? "Checking…"
+      : "Pending"
+    : configMatchesPortal
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Direct Portal Signer`
+    : !statusInfo
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Checking Backend Signer…`
+    : !statusInfo.configured
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Backend Key Missing`
+    : backendSignerReady
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Delegated Backend Signer`
+    : `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Backend Signer Mismatch`;
+  const signerStatusColor =
+    !configKnown || !statusInfo
+      ? "text-zinc-400"
+      : configMatchesPortal || backendSignerReady
+      ? "text-emerald-300"
+      : "text-amber-300";
+
   const openDisputes = disputes.filter((d) => d.status === "Open");
   const visibleDisputes = showResolved ? disputes : openDisputes;
 
   return (
     <section className="space-y-6">
-      {/* On-Chain Config Status Banner */}
-      <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-4 text-xs font-mono space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-zinc-400">
-            Global Config (<span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}…</span>) On-Chain Arbiter:
-          </span>
-          <span
-            className={
-              !configKnown
-                ? "text-zinc-400"
-                : configMatchesPortal
-                ? "text-emerald-300"
-                : "text-amber-300"
-            }
-          >
-            {resolvedConfigArbiter ||
-              (statusLoading ? "Fetching Config…" : "Unavailable (RPC/API pending)")}
-          </span>
-        </div>
-        {configKnown && authorizedArbiter && !configMatchesPortal && (
-          <p className="text-[11px] text-amber-200/90 leading-relaxed">
-            Notice: On-chain Config currently authorizes <code className="text-white">{resolvedConfigArbiter}</code> (backend <code className="text-white">ARBITER_SECRET_KEY</code>). Once you unlock this portal with the designated portal wallet and <code className="text-white">ARBITER_PORTAL_PASSWORD</code>, rulings settle via the authorized Config signer. To allow direct browser signing by the portal wallet, the Anchor program would need a Config arbiter update / re-initialization.
-          </p>
-        )}
+      {/* Compact On-Chain Config Status Bar */}
+      <div className="bg-zinc-900/50 border border-white/10 rounded-xl px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
+        <span className="text-zinc-400">
+          On-Chain Config Arbiter (
+          <span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}…</span>):
+        </span>
+        <span className={signerStatusColor}>{signerStatusLabel}</span>
       </div>
 
       {!authToken ? (
@@ -511,9 +541,15 @@ export default function ArbiterTab({
                 const audit = audits[d.pda];
                 const cachedEvidence = getDisputeEvidence(d.pda);
                 const isOpen = d.status === "Open";
-                const resolveTimeout = onChainConfig?.resolveTimeoutSec || 180;
+                const resolveTimeout = onChainConfig?.resolveTimeoutSec || 86400;
                 const deadline = d.openedAt + resolveTimeout;
                 const remainingSec = deadline - nowSec;
+                const buyerWaitSec = Math.max(86400, minBuyerCloseWaitSec || 0, resolveTimeout);
+                const buyerWaitRemaining = d.openedAt + buyerWaitSec - nowSec;
+                const tally = voteTallies?.[d.pda];
+                const totalVotes = (tally?.buyerVotes ?? 0) + (tally?.providerVotes ?? 0);
+                const hasMajority =
+                  totalVotes > 0 && tally?.buyerVotes !== tally?.providerVotes;
                 const isAuditing = auditingPdas.has(d.pda);
                 const isSettling = settlingPdas.has(d.pda);
 
@@ -536,6 +572,11 @@ export default function ArbiterTab({
                           <span className="text-white">{d.depositAmountSol.toFixed(4)} SOL</span> · Evidence Hash:{" "}
                           <span className="text-zinc-300">{d.evidenceHashHex.slice(0, 16)}…</span>
                         </div>
+                        <div className="text-zinc-400">
+                          Community Votes:{" "}
+                          <span className="text-emerald-300">Buyer {tally?.buyerVotes ?? 0}</span> ·{" "}
+                          <span className="text-sky-300">Provider {tally?.providerVotes ?? 0}</span>
+                        </div>
                       </div>
 
                       <div className="text-right font-mono text-xs space-y-1">
@@ -551,10 +592,19 @@ export default function ArbiterTab({
                           {d.status}
                         </span>
                         {isOpen && (
-                          <div className="text-[11px] text-zinc-400">
-                            {remainingSec > 0
-                              ? `Resolve window: ${remainingSec}s left`
-                              : "Resolve timeout elapsed (use Claim Timeout)"}
+                          <div className="text-[11px] text-zinc-400 space-y-0.5">
+                            <div>
+                              {remainingSec > 0
+                                ? `Arbiter window: ${formatDuration(remainingSec)} left`
+                                : "Arbiter window elapsed"}
+                            </div>
+                            <div>
+                              {buyerWaitRemaining > 0
+                                ? `Buyer vote-close: ${formatDuration(buyerWaitRemaining)} wait`
+                                : hasMajority
+                                ? "Buyer close eligible (majority ready)"
+                                : "1-day wait met (needs non-tied majority)"}
+                            </div>
                           </div>
                         )}
                       </div>
