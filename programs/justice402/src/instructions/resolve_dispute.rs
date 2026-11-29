@@ -47,25 +47,65 @@ pub struct ResolveDispute<'info> {
     pub token_program: Program<'info, Token>,
 }
 
-pub fn handle_resolve_dispute(
-    ctx: Context<ResolveDispute>,
+#[derive(Accounts)]
+pub struct BuyerCloseDispute<'info> {
+    pub buyer: Signer<'info>,
+
+    pub arbiter: Signer<'info>,
+
+    pub config: Box<Account<'info, Config>>,
+
+    #[account(
+        mut,
+        seeds = [b"dispute", dispute.receipt_hash.as_ref()],
+        bump = dispute.bump,
+    )]
+    pub dispute: Box<Account<'info, Dispute>>,
+
+    #[account(
+        mut,
+        seeds = [b"provider", provider.wallet.as_ref()],
+        bump = provider.bump,
+    )]
+    pub provider: Box<Account<'info, Provider>>,
+
+    #[account(
+        mut,
+        seeds = [b"buyer_record", provider.wallet.as_ref(), dispute.buyer.as_ref()],
+        bump = buyer_record.bump,
+    )]
+    pub buyer_record: Box<Account<'info, BuyerRecord>>,
+
+    #[account(
+        mut,
+        seeds = [b"vault", config.key().as_ref()],
+        bump = config.vault_bump,
+    )]
+    pub vault: Box<Account<'info, TokenAccount>>,
+
+    #[account(
+        mut,
+        token::mint = config.usdc_mint,
+    )]
+    pub buyer_token_account: Box<Account<'info, TokenAccount>>,
+
+    pub token_program: Program<'info, Token>,
+}
+
+/// Shared settlement helper used by both arbiter rulings (`resolve_dispute`)
+/// and community vote settlements closed by the buyer (`buyer_close_dispute`).
+fn apply_ruling_settlement<'info>(
+    config: &Account<'info, Config>,
+    dispute: &mut Account<'info, Dispute>,
+    provider: &mut Account<'info, Provider>,
+    buyer_record: &mut Account<'info, BuyerRecord>,
+    vault: &Account<'info, TokenAccount>,
+    buyer_token_account: &Account<'info, TokenAccount>,
+    token_program: &Program<'info, Token>,
     ruling: Ruling,
     ruling_hash: [u8; 32],
+    now: i64,
 ) -> Result<()> {
-    let clock = Clock::get()?;
-
-    require_keys_eq!(ctx.accounts.arbiter.key(), ctx.accounts.config.arbiter, JusticeError::UnauthorizedArbiter);
-    require!(ctx.accounts.dispute.status == DisputeStatus::Open, JusticeError::DisputeNotOpen);
-    require_keys_eq!(ctx.accounts.dispute.provider, ctx.accounts.provider.wallet, JusticeError::WrongSigner);
-
-    let timeout_deadline = ctx.accounts.dispute.opened_at
-        .checked_add(ctx.accounts.config.resolve_timeout)
-        .ok_or(JusticeError::MathOverflow)?;
-    require!(clock.unix_timestamp < timeout_deadline, JusticeError::ResolveTimeoutElapsed);
-
-    let dispute = &mut ctx.accounts.dispute;
-    let provider = &mut ctx.accounts.provider;
-    let buyer_record = &mut ctx.accounts.buyer_record;
     let claim_amount = dispute.claim_amount;
     let deposit_amount = dispute.deposit_amount;
     let payout: u64;
@@ -81,7 +121,7 @@ pub fn handle_resolve_dispute(
     match ruling {
         Ruling::BuyerWins => {
             require_keys_eq!(
-                ctx.accounts.buyer_token_account.owner,
+                buyer_token_account.owner,
                 dispute.buyer,
                 JusticeError::UnauthorizedBuyer
             );
@@ -91,8 +131,8 @@ pub fn handle_resolve_dispute(
                 .checked_add(deposit_amount)
                 .ok_or(JusticeError::MathOverflow)?;
 
-            let config_key = ctx.accounts.config.key();
-            let vault_bump = ctx.accounts.config.vault_bump;
+            let config_key = config.key();
+            let vault_bump = config.vault_bump;
             let signer_seeds: &[&[&[u8]]] = &[&[
                 b"vault",
                 config_key.as_ref(),
@@ -100,12 +140,12 @@ pub fn handle_resolve_dispute(
             ]];
 
             let cpi_accounts = Transfer {
-                from: ctx.accounts.vault.to_account_info(),
-                to: ctx.accounts.buyer_token_account.to_account_info(),
-                authority: ctx.accounts.vault.to_account_info(),
+                from: vault.to_account_info(),
+                to: buyer_token_account.to_account_info(),
+                authority: vault.to_account_info(),
             };
             let cpi_ctx = CpiContext::new_with_signer(
-                ctx.accounts.token_program.key(),
+                token_program.key(),
                 cpi_accounts,
                 signer_seeds,
             );
@@ -130,7 +170,7 @@ pub fn handle_resolve_dispute(
         Ruling::ProviderWins => {
             payout = 0;
 
-            // Provider wins: unlocked bond, and buyer's deposit is forfeited to provider's bond!
+            // Provider wins: unlock bond, and buyer's deposit is forfeited to provider's bond
             provider.locked = provider.locked
                 .checked_sub(claim_amount)
                 .ok_or(JusticeError::MathOverflow)?;
@@ -158,8 +198,72 @@ pub fn handle_resolve_dispute(
         status: dispute.status,
         ruling_hash,
         payout,
-        resolved_at: clock.unix_timestamp,
+        resolved_at: now,
     });
 
     Ok(())
+}
+
+pub fn handle_resolve_dispute(
+    ctx: Context<ResolveDispute>,
+    ruling: Ruling,
+    ruling_hash: [u8; 32],
+) -> Result<()> {
+    let clock = Clock::get()?;
+
+    require_keys_eq!(ctx.accounts.arbiter.key(), ctx.accounts.config.arbiter, JusticeError::UnauthorizedArbiter);
+    require!(ctx.accounts.dispute.status == DisputeStatus::Open, JusticeError::DisputeNotOpen);
+    require_keys_eq!(ctx.accounts.dispute.provider, ctx.accounts.provider.wallet, JusticeError::WrongSigner);
+
+    let timeout_deadline = ctx.accounts.dispute.opened_at
+        .checked_add(ctx.accounts.config.resolve_timeout)
+        .ok_or(JusticeError::MathOverflow)?;
+    require!(clock.unix_timestamp < timeout_deadline, JusticeError::ResolveTimeoutElapsed);
+
+    apply_ruling_settlement(
+        &ctx.accounts.config,
+        &mut ctx.accounts.dispute,
+        &mut ctx.accounts.provider,
+        &mut ctx.accounts.buyer_record,
+        &ctx.accounts.vault,
+        &ctx.accounts.buyer_token_account,
+        &ctx.accounts.token_program,
+        ruling,
+        ruling_hash,
+        clock.unix_timestamp,
+    )
+}
+
+/// Allows the dispute's buyer (co-signed by the configured arbiter committing the
+/// verified community vote outcome) to close an open dispute once the minimum
+/// waiting period (`config.resolve_timeout`, 1 day on Devnet) has elapsed.
+pub fn handle_buyer_close_dispute(
+    ctx: Context<BuyerCloseDispute>,
+    ruling: Ruling,
+    ruling_hash: [u8; 32],
+) -> Result<()> {
+    let clock = Clock::get()?;
+
+    require_keys_eq!(ctx.accounts.buyer.key(), ctx.accounts.dispute.buyer, JusticeError::UnauthorizedBuyer);
+    require_keys_eq!(ctx.accounts.arbiter.key(), ctx.accounts.config.arbiter, JusticeError::UnauthorizedArbiter);
+    require!(ctx.accounts.dispute.status == DisputeStatus::Open, JusticeError::DisputeNotOpen);
+    require_keys_eq!(ctx.accounts.dispute.provider, ctx.accounts.provider.wallet, JusticeError::WrongSigner);
+
+    let unlock_at = ctx.accounts.dispute.opened_at
+        .checked_add(ctx.accounts.config.resolve_timeout)
+        .ok_or(JusticeError::MathOverflow)?;
+    require!(clock.unix_timestamp >= unlock_at, JusticeError::TimeoutNotReached);
+
+    apply_ruling_settlement(
+        &ctx.accounts.config,
+        &mut ctx.accounts.dispute,
+        &mut ctx.accounts.provider,
+        &mut ctx.accounts.buyer_record,
+        &ctx.accounts.vault,
+        &ctx.accounts.buyer_token_account,
+        &ctx.accounts.token_program,
+        ruling,
+        ruling_hash,
+        clock.unix_timestamp,
+    )
 }

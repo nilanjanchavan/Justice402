@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useWallet, useConnection } from "@solana/wallet-adapter-react";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, Transaction } from "@solana/web3.js";
 import fallbackRunData from "../data/demo-run-fallback.json";
 import {
   availableBondSol,
@@ -14,16 +14,14 @@ import {
   OnChainProvider,
   PROGRAM_ID,
 } from "../lib/solana";
-import {
-  buildClaimTimeoutTransaction,
-  buildTopUpTransaction,
-} from "../lib/dispute-client";
+import { buildTopUpTransaction } from "../lib/dispute-client";
 import {
   mergeProvidersWithRegistry,
   RegistryMetadata,
 } from "../lib/providers-config";
-import { getDisputeEvidence, loadLiveRun, saveLiveRun } from "../lib/live-run";
+import { loadLiveRun, saveLiveRun } from "../lib/live-run";
 import { ToastProvider, useToast } from "../components/Toast";
+import type { DisputeVoteTallyInfo } from "../components/ArbiterTab";
 
 const WalletProvider = dynamic(() => import("../components/WalletProvider"), { ssr: false });
 const WalletButton = dynamic(() => import("../components/WalletButton"), { ssr: false });
@@ -99,12 +97,15 @@ function DashboardInner({
   const [chainError, setChainError] = useState<string | null>(null);
   const [providerHealth, setProviderHealth] = useState<ProviderHealth | null>(null);
   const [apiStatus, setApiStatus] = useState<"checking" | "online" | "offline">("checking");
-  const [resolvingPda, setResolvingPda] = useState<string | null>(null);
-  const [claimingPda, setClaimingPda] = useState<string | null>(null);
+  const [voteTallies, setVoteTallies] = useState<Record<string, DisputeVoteTallyInfo>>({});
+  const [minBuyerCloseWaitSec, setMinBuyerCloseWaitSec] = useState<number>(86400);
+  const [votingKey, setVotingKey] = useState<string | null>(null);
+  const [closingPda, setClosingPda] = useState<string | null>(null);
+  const [nowUnix, setNowUnix] = useState<number>(() => Math.floor(Date.now() / 1000));
   const [topUpAmounts, setTopUpAmounts] = useState<Record<string, string>>({});
   const [topUpLoadingWallet, setTopUpLoadingWallet] = useState<string | null>(null);
 
-  const { publicKey, connected, sendTransaction } = useWallet();
+  const { publicKey, connected, sendTransaction, signMessage, signTransaction } = useWallet();
   const { connection } = useConnection();
   const { toast } = useToast();
 
@@ -139,9 +140,11 @@ function DashboardInner({
   const refreshHealthAndRegistry = useCallback(async () => {
     setApiStatus((cur) => (cur === "online" ? "online" : "checking"));
     try {
-      const [hRes, rRes] = await Promise.all([
+      const viewerQuery = publicKey ? `?viewer=${encodeURIComponent(publicKey.toBase58())}` : "";
+      const [hRes, rRes, vRes] = await Promise.all([
         fetch(`${DEFAULT_PROVIDER_URL}/health`).catch(() => null),
         fetch(`${DEFAULT_PROVIDER_URL}/providers/registry`).catch(() => null),
+        fetch(`${DEFAULT_PROVIDER_URL}/disputes/votes${viewerQuery}`).catch(() => null),
       ]);
       if (hRes && hRes.ok) {
         const h = await hRes.json().catch(() => null);
@@ -163,10 +166,27 @@ function DashboardInner({
           setRegistryEntries(data.providers);
         }
       }
+
+      if (vRes && vRes.ok) {
+        const vData = await vRes.json().catch(() => null);
+        if (vData && typeof vData.tallies === "object" && vData.tallies) {
+          setVoteTallies(vData.tallies);
+        }
+        if (typeof vData?.minBuyerCloseWaitSec === "number" && vData.minBuyerCloseWaitSec > 0) {
+          setMinBuyerCloseWaitSec(vData.minBuyerCloseWaitSec);
+        }
+      }
     } catch {
       setProviderHealth(null);
       setApiStatus("offline");
     }
+  }, [publicKey]);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNowUnix(Math.floor(Date.now() / 1000));
+    }, 10_000);
+    return () => clearInterval(id);
   }, []);
 
   // Automatically retry waking the free-tier Render API up to 2 times if offline on initial load
@@ -285,78 +305,138 @@ function DashboardInner({
     }
   };
 
-  const handleDisputeTabArbiterResolve = async (dispute: OnChainDispute) => {
-    setResolvingPda(dispute.pda);
+  const handleCastVote = async (disputePda: string, choice: "buyer" | "provider") => {
+    if (!connected || !publicKey) {
+      toast({ type: "info", text: "Connect a wallet first to vote on this dispute." });
+      return;
+    }
+    if (!signMessage) {
+      toast({
+        type: "error",
+        text: "Your wallet adapter does not support message signing (signMessage).",
+      });
+      return;
+    }
+
+    const key = `${disputePda}:${choice}`;
+    setVotingKey(key);
     try {
-      const evidence = getDisputeEvidence(dispute.pda);
-      const res = await fetch(`${DEFAULT_PROVIDER_URL}/arbiter/resolve`, {
+      const wallet = publicKey.toBase58();
+      const chRes = await fetch(
+        `${DEFAULT_PROVIDER_URL}/disputes/challenge?disputePda=${encodeURIComponent(
+          disputePda
+        )}&wallet=${encodeURIComponent(wallet)}&choice=${encodeURIComponent(choice)}`
+      );
+      const chData = await chRes.json();
+      if (!chRes.ok || !chData.nonce || !chData.message) {
+        throw new Error(chData.error || `Challenge error (HTTP ${chRes.status})`);
+      }
+
+      const sigBytes = await signMessage(new TextEncoder().encode(chData.message));
+      const signatureBase64 = Buffer.from(sigBytes).toString("base64");
+
+      const voteRes = await fetch(`${DEFAULT_PROVIDER_URL}/disputes/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          disputePda,
+          wallet,
+          choice,
+          nonce: chData.nonce,
+          signatureBase64,
+        }),
+      });
+      const voteData = await voteRes.json();
+      if (!voteRes.ok) {
+        throw new Error(voteData.error || `Vote rejected (HTTP ${voteRes.status})`);
+      }
+
+      if (voteData.tally) {
+        setVoteTallies((prev) => ({
+          ...prev,
+          [disputePda]: voteData.tally,
+        }));
+      }
+
+      toast({
+        type: "success",
+        text: `Recorded your vote for ${choice === "buyer" ? "Buyer" : "Provider"} on ${disputePda.slice(0, 6)}…`,
+      });
+    } catch (err: any) {
+      const msg = err?.message || "Failed to submit vote";
+      toast({
+        type: msg.toLowerCase().includes("user rejected") ? "warning" : "error",
+        text: msg.toLowerCase().includes("user rejected") ? "Vote cancelled." : msg,
+      });
+    } finally {
+      setVotingKey(null);
+    }
+  };
+
+  const handleBuyerCloseDispute = async (dispute: OnChainDispute) => {
+    if (!connected || !publicKey) {
+      toast({ type: "info", text: "Connect the buyer wallet to close this dispute." });
+      return;
+    }
+    if (publicKey.toBase58() !== dispute.buyer) {
+      toast({
+        type: "error",
+        text: "Only the dispute buyer (or Arbiter) can close an open dispute.",
+      });
+      return;
+    }
+    if (!signTransaction) {
+      toast({
+        type: "error",
+        text: "Connected wallet must support signTransaction to co-sign buyer close.",
+      });
+      return;
+    }
+
+    setClosingPda(dispute.pda);
+    try {
+      const res = await fetch(`${DEFAULT_PROVIDER_URL}/disputes/buyer-close`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           disputePda: dispute.pda,
-          responsePayload: evidence?.responsePayload,
-          receiptBase64: evidence?.receiptBase64,
+          wallet: publicKey.toBase58(),
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Arbiter returned HTTP ${res.status}`);
+      if (!res.ok || !data.transactionBase64) {
+        throw new Error(data.error || `Buyer close failed (HTTP ${res.status})`);
       }
-      toast({
-        type: data.ruling === "BuyerWins" ? "success" : "info",
-        text: `Arbiter resolved ${dispute.pda.slice(0, 6)}… -> ${data.ruling}`,
-        link: data.explorerUrl ? { label: "Explorer", href: data.explorerUrl } : undefined,
-      });
-      handleFullRefresh();
-    } catch (err: any) {
-      toast({ type: "error", text: `Arbiter error: ${err?.message || err}` });
-    } finally {
-      setResolvingPda(null);
-    }
-  };
 
-  const handleClaimTimeout = async (dispute: OnChainDispute) => {
-    if (!connected || !publicKey) {
-      toast({ type: "info", text: "Connect a wallet first to claim timeout refund." });
-      return;
-    }
-    setClaimingPda(dispute.pda);
-    try {
-      const tx = await buildClaimTimeoutTransaction({
-        connection,
-        callerPubkey: publicKey,
-        disputePda: new PublicKey(dispute.pda),
-        providerWallet: new PublicKey(dispute.provider),
-        buyerWallet: new PublicKey(dispute.buyer),
-      });
-      const sig = await sendTransaction(tx, connection);
+      const rawTx = Transaction.from(Buffer.from(data.transactionBase64, "base64"));
+      const signedTx = await signTransaction(rawTx);
+      const sig = await connection.sendRawTransaction(signedTx.serialize());
       const conf = await connection.confirmTransaction(
         {
           signature: sig,
-          blockhash: tx.recentBlockhash!,
-          lastValidBlockHeight: tx.lastValidBlockHeight!,
+          blockhash: data.blockhash,
+          lastValidBlockHeight: data.lastValidBlockHeight,
         },
         "confirmed"
       );
       if (conf.value.err) {
-        throw new Error(`Claim timeout failed on-chain: ${JSON.stringify(conf.value.err)}`);
+        throw new Error(`Buyer close failed on-chain: ${JSON.stringify(conf.value.err)}`);
       }
+
       toast({
-        type: "success",
-        text: "Timeout refund settled on Solana!",
+        type: data.ruling === "BuyerWins" ? "success" : "info",
+        text: `Closed by community vote (${data.buyerVotes} Buyer vs ${data.providerVotes} Provider) -> ${data.ruling}`,
         link: { label: "Explorer", href: explorerTxUrl(sig) },
       });
       handleFullRefresh();
     } catch (err: any) {
-      const msg = err?.message || "Claim timeout failed";
+      const msg = err?.message || "Buyer vote-close failed";
       toast({
-        type: "error",
-        text: msg.includes("TimeoutNotReached")
-          ? "Resolve timeout (180s) has not elapsed yet — use Request Arbiter Ruling."
-          : msg,
+        type: msg.toLowerCase().includes("user rejected") ? "warning" : "error",
+        text: msg.toLowerCase().includes("user rejected") ? "Buyer close cancelled." : msg,
       });
     } finally {
-      setClaimingPda(null);
+      setClosingPda(null);
     }
   };
 
@@ -393,8 +473,20 @@ function DashboardInner({
     { id: "architecture", label: "Architecture" },
   ] as const;
 
-  const nowUnix = Math.floor(Date.now() / 1000);
-  const resolveTimeoutSec = onChainConfig?.resolveTimeoutSec || 180;
+  const effectiveBuyerCloseWaitSec = Math.max(
+    minBuyerCloseWaitSec,
+    onChainConfig?.resolveTimeoutSec || 86400
+  );
+
+  const formatCountdown = (seconds: number) => {
+    const s = Math.max(0, Math.floor(seconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m ${rem}s`;
+    return `${rem}s`;
+  };
 
   return (
     <div className="w-full min-h-screen flex flex-col">
@@ -593,6 +685,7 @@ function DashboardInner({
               onRefresh={handleFullRefresh}
               onRunUpdate={handleRunUpdate}
               onGoToProviders={() => setActiveTab("providers")}
+              onGoToDisputes={() => setActiveTab("disputes")}
               isLocalhostRpc={isLocalhostRpc}
             />
           )}
@@ -955,7 +1048,7 @@ function DashboardInner({
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
                 <p className="text-xs font-mono text-zinc-400">
-                  0.0100 SOL anti-griefing deposit required per dispute; payouts settle from provider bond
+                  Community voting is open to all connected wallets · Only the Arbiter (Arbiter tab) or the dispute Buyer (after 1 day minimum, by majority vote) can close an open dispute
                 </p>
                 <span
                   className={`text-xs font-mono ${
@@ -974,24 +1067,50 @@ function DashboardInner({
               >
                 <table className="disputes-table w-full text-left text-xs sm:text-sm font-mono">
                   <caption id={tableCaptionId} className="sr-only">
-                    On-chain disputes and settlement payouts
+                    On-chain disputes, community votes, and settlement payouts
                   </caption>
                   <thead className="bg-zinc-950/90 text-zinc-400 border-b border-white/10">
                     <tr>
                       <th scope="col" className="p-4 font-medium">Dispute PDA</th>
-                      <th scope="col" className="p-4 font-medium">Claim</th>
-                      <th scope="col" className="p-4 font-medium">Deposit</th>
+                      <th scope="col" className="p-4 font-medium">Claim / Deposit</th>
+                      <th scope="col" className="p-4 font-medium">Community Votes</th>
                       <th scope="col" className="p-4 font-medium">Status</th>
-                      <th scope="col" className="p-4 font-medium">Resolution / Action</th>
+                      <th scope="col" className="p-4 font-medium">Voting &amp; Close Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/10">
                     {hasLiveDisputes ? (
                       onChainDisputes.map((d) => {
-                        const timedOut =
-                          d.status === "Open" && nowUnix >= d.openedAt + resolveTimeoutSec;
+                        const tally = voteTallies[d.pda] || {
+                          buyerVotes: 0,
+                          providerVotes: 0,
+                          totalVotes: 0,
+                        };
+                        const connectedAddr = publicKey?.toBase58() || "";
+                        const isBuyer = Boolean(connectedAddr && connectedAddr === d.buyer);
+                        const isParty = Boolean(
+                          connectedAddr &&
+                            (connectedAddr === d.buyer || connectedAddr === d.provider)
+                        );
+                        const unlockAt = d.openedAt + effectiveBuyerCloseWaitSec;
+                        const remainingSec = Math.max(0, unlockAt - nowUnix);
+                        const minWaitMet = remainingSec === 0;
+                        const totalVotes = tally.buyerVotes + tally.providerVotes;
+                        const buyerPct =
+                          totalVotes > 0 ? Math.round((tally.buyerVotes / totalVotes) * 100) : 50;
+                        const isTied =
+                          totalVotes > 0 && tally.buyerVotes === tally.providerVotes;
+                        const majorityLabel =
+                          totalVotes === 0
+                            ? "No votes yet"
+                            : isTied
+                            ? `Tied (${tally.buyerVotes}-${tally.providerVotes})`
+                            : tally.buyerVotes > tally.providerVotes
+                            ? `BuyerWins (${tally.buyerVotes}-${tally.providerVotes})`
+                            : `ProviderWins (${tally.providerVotes}-${tally.buyerVotes})`;
+
                         return (
-                          <tr key={d.pda} className="hover:bg-white/[0.02] transition-colors">
+                          <tr key={d.pda} className="hover:bg-white/[0.02] transition-colors align-top">
                             <th scope="row" className="p-4 text-zinc-100 font-medium text-left">
                               <div className="flex items-center gap-2">
                                 <a
@@ -1009,11 +1128,52 @@ function DashboardInner({
                                 <CopyButton value={d.pda} label="dispute PDA" />
                               </div>
                               <div className="text-[11px] font-normal text-zinc-500 mt-0.5">
+                                Buyer: {d.buyer.slice(0, 6)}…{d.buyer.slice(-4)}
+                              </div>
+                              <div className="text-[11px] font-normal text-zinc-500">
                                 Provider: {d.provider.slice(0, 6)}…{d.provider.slice(-4)}
                               </div>
                             </th>
-                            <td className="p-4 tabular-nums text-zinc-300">{d.claimAmountSol.toFixed(4)} SOL</td>
-                            <td className="p-4 tabular-nums text-zinc-300">{d.depositAmountSol.toFixed(4)} SOL</td>
+                            <td className="p-4 tabular-nums text-zinc-300">
+                              <div>{d.claimAmountSol.toFixed(4)} SOL claim</div>
+                              <div className="text-[11px] text-zinc-500">
+                                {d.depositAmountSol.toFixed(4)} SOL deposit
+                              </div>
+                            </td>
+                            <td className="p-4 min-w-[180px]">
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-emerald-300">
+                                    Buyer: {tally.buyerVotes}
+                                  </span>
+                                  <span className="text-sky-300">
+                                    Provider: {tally.providerVotes}
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden flex">
+                                  <div
+                                    className="bg-emerald-500 h-full transition-all"
+                                    style={{
+                                      width: `${totalVotes === 0 ? 0 : buyerPct}%`,
+                                    }}
+                                  />
+                                  <div
+                                    className="bg-sky-500 h-full transition-all"
+                                    style={{
+                                      width: `${totalVotes === 0 ? 0 : 100 - buyerPct}%`,
+                                    }}
+                                  />
+                                </div>
+                                {tally.viewerVote && (
+                                  <div className="text-[10px] text-zinc-400">
+                                    Your vote:{" "}
+                                    <span className="text-zinc-200 font-semibold">
+                                      {tally.viewerVote === "buyer" ? "Buyer" : "Provider"}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
                             <td className="p-4">
                               <span
                                 className={`text-xs ${
@@ -1031,33 +1191,81 @@ function DashboardInner({
                                   : d.status}
                               </span>
                             </td>
-                            <td className="p-4 text-white font-medium tabular-nums">
+                            <td className="p-4 text-white font-medium">
                               {d.status === "BuyerWins" || d.status === "TimedOut" ? (
                                 `${(d.claimAmountSol + d.depositAmountSol).toFixed(4)} SOL (Claim + Deposit)`
                               ) : d.status === "Open" ? (
-                                <div className="flex flex-wrap items-center gap-2">
-                                  {!timedOut && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDisputeTabArbiterResolve(d)}
-                                      disabled={resolvingPda === d.pda}
-                                      className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono transition-colors disabled:opacity-50"
-                                    >
-                                      {resolvingPda === d.pda
-                                        ? "Auditing…"
-                                        : "⚖ Request Arbiter Ruling"}
-                                    </button>
+                                <div className="space-y-2">
+                                  {!connected ? (
+                                    <div className="text-[11px] font-normal text-zinc-400">
+                                      Connect another wallet to vote Buyer or Provider.
+                                    </div>
+                                  ) : isParty ? (
+                                    <div className="text-[11px] font-normal text-zinc-400">
+                                      {isBuyer
+                                        ? "You raised this dispute (parties cannot self-vote)."
+                                        : "You are the disputed provider (parties cannot self-vote)."}
+                                    </div>
+                                  ) : (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCastVote(d.pda, "buyer")}
+                                        disabled={votingKey !== null}
+                                        className={`px-2.5 py-1 rounded text-xs font-mono transition-colors disabled:opacity-50 ${
+                                          tally.viewerVote === "buyer"
+                                            ? "bg-emerald-600 text-white"
+                                            : "bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30"
+                                        }`}
+                                      >
+                                        {votingKey === `${d.pda}:buyer`
+                                          ? "Signing…"
+                                          : "👍 Vote Buyer"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCastVote(d.pda, "provider")}
+                                        disabled={votingKey !== null}
+                                        className={`px-2.5 py-1 rounded text-xs font-mono transition-colors disabled:opacity-50 ${
+                                          tally.viewerVote === "provider"
+                                            ? "bg-sky-600 text-white"
+                                            : "bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30"
+                                        }`}
+                                      >
+                                        {votingKey === `${d.pda}:provider`
+                                          ? "Signing…"
+                                          : "👍 Vote Provider"}
+                                      </button>
+                                    </div>
                                   )}
-                                  {timedOut && (
+
+                                  <div className="text-[11px] font-normal text-zinc-400">
+                                    {minWaitMet
+                                      ? `✓ 1-day minimum met · Majority: ${majorityLabel}`
+                                      : `Buyer close unlocks in ${formatCountdown(remainingSec)} · Arbiter can settle anytime`}
+                                  </div>
+
+                                  {isBuyer && (
                                     <button
                                       type="button"
-                                      onClick={() => handleClaimTimeout(d)}
-                                      disabled={claimingPda === d.pda}
-                                      className="px-2.5 py-1 rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-100 text-xs font-mono transition-colors disabled:opacity-50"
+                                      onClick={() => handleBuyerCloseDispute(d)}
+                                      disabled={
+                                        closingPda === d.pda ||
+                                        !minWaitMet ||
+                                        totalVotes === 0 ||
+                                        isTied
+                                      }
+                                      className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono transition-colors disabled:opacity-40"
                                     >
-                                      {claimingPda === d.pda
-                                        ? "Claiming…"
-                                        : "⏱ Claim Timeout Refund"}
+                                      {closingPda === d.pda
+                                        ? "Signing Close…"
+                                        : !minWaitMet
+                                        ? `Close Locked (${formatCountdown(remainingSec)})`
+                                        : totalVotes === 0
+                                        ? "Close Needs Community Votes"
+                                        : isTied
+                                        ? "Close Locked (Vote Tied)"
+                                        : `🗳 Close by Vote (${majorityLabel})`}
                                     </button>
                                   )}
                                 </div>
@@ -1073,8 +1281,8 @@ function DashboardInner({
                         <th scope="row" className="p-4 text-zinc-100 font-medium text-left">
                           8vKYbW2Qo…jf98M (Sample)
                         </th>
-                        <td className="p-4 text-zinc-300">0.0100 SOL</td>
-                        <td className="p-4 text-zinc-300">0.0100 SOL</td>
+                        <td className="p-4 text-zinc-300">0.0100 / 0.0100 SOL</td>
+                        <td className="p-4 text-zinc-300">Buyer 3 · Provider 0</td>
                         <td className="p-4 text-emerald-300">✓ BuyerWins</td>
                         <td className="p-4 text-white font-medium">
                           0.0200 SOL (Claim + Deposit)
@@ -1097,6 +1305,7 @@ function DashboardInner({
           {activeTab === "arbiter" && (
             <ArbiterTab
               disputes={onChainDisputes}
+              voteTallies={voteTallies}
               onChainConfig={onChainConfig}
               onRefresh={handleFullRefresh}
               onRunUpdate={handleRunUpdate}

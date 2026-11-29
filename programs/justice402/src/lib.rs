@@ -69,6 +69,23 @@ pub mod justice402 {
         handle_resolve_dispute(ctx, ruling, ruling_hash)
     }
 
+    pub fn buyer_close_dispute(
+        ctx: Context<BuyerCloseDispute>,
+        ruling: Ruling,
+        ruling_hash: [u8; 32],
+    ) -> Result<()> {
+        handle_buyer_close_dispute(ctx, ruling, ruling_hash)
+    }
+
+    pub fn update_config(
+        ctx: Context<UpdateConfig>,
+        dispute_window: Option<i64>,
+        resolve_timeout: Option<i64>,
+        withdraw_delay: Option<i64>,
+    ) -> Result<()> {
+        handle_update_config(ctx, dispute_window, resolve_timeout, withdraw_delay)
+    }
+
     pub fn claim_timeout(ctx: Context<ClaimTimeout>) -> Result<()> {
         handle_claim_timeout(ctx)
     }

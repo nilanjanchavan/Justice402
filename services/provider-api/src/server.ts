@@ -11,6 +11,7 @@ import {
 import { SPEC_HASH, SPEC_CANONICAL_JSON } from "./spec";
 import { createArbiterRouter, CachedReceiptEntry } from "./arbiter-router";
 import { createRegistryRouter, ProviderMetadataEntry } from "./registry-router";
+import { createDisputesRouter } from "./disputes-router";
 import { verifyOrChallengeX402 } from "./x402";
 
 const U64_MAX = 18446744073709551615n;
@@ -340,6 +341,15 @@ export function createProviderApp(options: ProviderAppOptions): express.Applicat
       arbiterKeypair: options.arbiterKeypair,
       receiptCache,
       providerRegistry,
+    })
+  );
+
+  // Public community voting and buyer 1-day vote-close endpoints
+  app.use(
+    "/disputes",
+    createDisputesRouter({
+      rpcUrl,
+      arbiterKeypair: options.arbiterKeypair,
     })
   );
 

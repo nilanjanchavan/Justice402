@@ -70,12 +70,14 @@ export default function PlaygroundTab({
   onRefresh,
   onRunUpdate,
   onGoToProviders,
+  onGoToDisputes,
   isLocalhostRpc,
 }: {
   providers: ProviderConfig[];
   onRefresh: () => void;
   onRunUpdate: (runData: any) => void;
   onGoToProviders: () => void;
+  onGoToDisputes?: () => void;
   isLocalhostRpc: boolean;
 }) {
   const { publicKey, connected, sendTransaction, signMessage } = useWallet();
@@ -697,64 +699,6 @@ export default function PlaygroundTab({
     onRefresh,
   ]);
 
-  const handleRequestArbiter = useCallback(async () => {
-    if (!state.disputePda || !publicKey) return;
-    const targetProvider =
-      (state.receipt &&
-        providers.find((p) => p.wallet === state.receipt!.provider.toBase58())) ||
-      selectedProvider;
-
-    update({ arbiterLoading: true });
-
-    try {
-      const res = await fetch(`${DEFAULT_PROVIDER_URL}/arbiter/resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          disputePda: state.disputePda,
-          responsePayload: state.responseData,
-          receiptBase64: state.receiptBase64,
-          specJson: state.specJson || undefined,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Arbiter returned HTTP ${res.status}`);
-      }
-
-      update({ arbiterLoading: false, arbiterResult: data });
-
-      if (targetProvider) {
-        pushTimelineRun({
-          provider: targetProvider,
-          buyer: publicKey.toBase58(),
-          paymentTxSig: state.paymentTxSig,
-          data: state.responseData,
-          verifyResult: state.verifyResult,
-          disputePda: state.disputePda,
-          disputeTxSig: state.disputeTxSig,
-          arbiterResult: data,
-          priceLamports: state.receipt ? Number(state.receipt.price) : 10_000_000,
-        });
-      }
-
-      toast({
-        type: data.ruling === "BuyerWins" ? "success" : "info",
-        text:
-          data.ruling === "BuyerWins"
-            ? "Arbiter ruled BuyerWins — Provider bond slashed & buyer refunded!"
-            : "Arbiter ruled ProviderWins — Spec compliant; deposit forfeited.",
-        link: data.explorerUrl ? { label: "Explorer", href: data.explorerUrl } : undefined,
-      });
-
-      onRefresh();
-    } catch (err: any) {
-      update({ arbiterLoading: false });
-      toast({ type: "error", text: `Arbiter error: ${err?.message || err}` });
-    }
-  }, [state, publicKey, providers, selectedProvider, pushTimelineRun, toast, onRefresh]);
-
   const { receipt, verifyResult, responseData } = state;
   const decodedPayRefSig = receipt ? decodePaymentRefTxSig(receipt.paymentReference) : null;
 
@@ -1160,64 +1104,31 @@ export default function PlaygroundTab({
                       </div>
                     </div>
 
-                    {!state.arbiterResult ? (
-                      <button
-                        type="button"
-                        onClick={handleRequestArbiter}
-                        disabled={state.arbiterLoading}
-                        className="w-full px-4 py-2.5 rounded-lg text-xs font-mono font-medium bg-amber-600 hover:bg-amber-500 text-white transition-colors disabled:opacity-50"
-                      >
-                        {state.arbiterLoading
-                          ? "Arbiter Auditing & Signing resolve_dispute…"
-                          : "⚖ Request Arbiter Ruling (POST /arbiter/resolve)"}
-                      </button>
-                    ) : (
-                      <div className="bg-zinc-950/70 border border-white/10 rounded-lg p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-mono text-zinc-400">
-                            Arbiter Ruling (Live on Devnet)
-                          </span>
-                          <span
-                            className={`text-xs font-mono font-semibold px-2.5 py-0.5 rounded ${
-                              state.arbiterResult.ruling === "BuyerWins"
-                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                                : "bg-zinc-700/60 text-zinc-200 border border-white/10"
-                            }`}
-                          >
-                            {state.arbiterResult.ruling === "BuyerWins"
-                              ? "✓ BuyerWins (Bond Slashed!)"
-                              : "ProviderWins"}
-                          </span>
-                        </div>
-                        {state.arbiterResult.txSignature && (
-                          <div className="text-xs font-mono flex items-center justify-between gap-2">
-                            <span className="text-zinc-500">Resolution Tx</span>
-                            <a
-                              href={
-                                state.arbiterResult.explorerUrl ||
-                                explorerTx(state.arbiterResult.txSignature)
-                              }
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-emerald-300 hover:underline truncate"
-                            >
-                              {state.arbiterResult.txSignature.slice(0, 18)}…
-                              {state.arbiterResult.txSignature.slice(-8)} ↗
-                            </a>
-                          </div>
-                        )}
-                        {state.arbiterResult.reportText && (
-                          <details>
-                            <summary className="text-[11px] font-mono text-zinc-400 cursor-pointer hover:text-zinc-200">
-                              View Full Server Arbiter Audit Report
-                            </summary>
-                            <pre className="mt-2 p-2.5 bg-zinc-900 rounded text-[11px] font-mono text-zinc-300 overflow-x-auto">
-                              {state.arbiterResult.reportText}
-                            </pre>
-                          </details>
-                        )}
+                    <div className="bg-zinc-950/70 border border-amber-500/20 rounded-lg p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-mono text-amber-300 font-semibold">
+                          ⧗ Open for Community Voting &amp; Arbiter Review
+                        </span>
+                        <span className="text-[11px] font-mono text-zinc-400">
+                          Min Buyer Close Wait: 1 day (24h)
+                        </span>
                       </div>
-                    )}
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Every connected wallet can now vote for <strong className="text-emerald-300">Buyer</strong> or{" "}
+                        <strong className="text-sky-300">Provider</strong> on this dispute. Only the{" "}
+                        <strong className="text-zinc-200">Arbiter</strong> (in the Arbiter tab) or you as the{" "}
+                        <strong className="text-zinc-200">Buyer</strong> (after 1 day minimum, decided by majority vote) can close it.
+                      </p>
+                      {onGoToDisputes && (
+                        <button
+                          type="button"
+                          onClick={onGoToDisputes}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-xs font-mono text-emerald-300 transition-colors"
+                        >
+                          View &amp; Vote in Disputes Tab →
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
