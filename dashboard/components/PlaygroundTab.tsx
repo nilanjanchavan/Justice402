@@ -731,9 +731,9 @@ export default function PlaygroundTab({
     : 2;
 
   return (
-    <section className="space-y-5">
-      {/* 4-Step End-to-End Progress Bar */}
-      <ol className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs font-mono">
+    <section className="space-y-6">
+      {/* 4-Step Editorial Hairline Progress Bar */}
+      <ol className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-white/[0.08] border border-white/[0.08] rounded-md overflow-hidden text-xs font-mono">
         {[
           { num: 1, title: "Connect Wallet" },
           { num: 2, title: "Pay & Verify Receipt" },
@@ -745,16 +745,20 @@ export default function PlaygroundTab({
           return (
             <li
               key={step.num}
-              className={`px-3.5 py-2.5 rounded-xl border flex items-center gap-2 transition-colors ${
-                done
-                  ? "bg-teal-500/10 border-teal-400/30 text-teal-300"
-                  : active
-                  ? "bg-[#131928] border-teal-400/50 text-white shadow-sm"
-                  : "bg-[#0c1018]/70 border-white/[0.07] text-zinc-500"
+              className={`px-4 py-3 flex items-center gap-2.5 transition-colors ${
+                active
+                  ? "bg-[#0e0e13] text-white font-medium"
+                  : done
+                  ? "bg-[#060608] text-zinc-300"
+                  : "bg-[#040406] text-zinc-600"
               }`}
             >
-              <span className="shrink-0">
-                {done ? "✓" : `0${step.num}`}
+              <span
+                className={`text-[10px] shrink-0 ${
+                  active ? "text-white" : done ? "text-emerald-400" : "text-zinc-600"
+                }`}
+              >
+                {done ? "DONE" : `0${step.num}`}
               </span>
               <span className="truncate">{step.title}</span>
             </li>
@@ -763,16 +767,16 @@ export default function PlaygroundTab({
       </ol>
 
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-display text-base font-semibold text-white">
-              Select Provider to Query
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-white/[0.07]">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-[11px] font-mono uppercase tracking-[0.16em] text-zinc-400">
+              Select Insured Endpoint
             </h2>
             <HoverTopicBadge
               label="0.01 SOL / call"
               title="x402 Paid API Call + Spec Insurance"
             >
-              Calls the selected provider over HTTP 402, settles native SOL on Devnet, verifies the 249-byte Ed25519 receipt &amp; JSON schema, and unlocks on-chain dispute filing if violated.
+              Calls the selected provider over HTTP 402, settles native SOL on Devnet, verifies the 249-byte Ed25519 receipt and JSON schema, and unlocks on-chain dispute filing if violated.
             </HoverTopicBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -794,16 +798,16 @@ export default function PlaygroundTab({
                     arbiterResult: null,
                   })
                 }
-                className="px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-300 text-xs font-mono transition-colors"
+                className="px-3 py-1.5 rounded-[4px] border border-white/[0.12] hover:border-white/35 text-zinc-300 hover:text-white text-xs font-mono transition-colors"
               >
-                ↺ Clear Trace
+                Clear Trace
               </button>
             )}
             {!connected && (
               <button
                 type="button"
                 onClick={() => setVisible(true)}
-                className="px-3.5 py-1.5 rounded-full bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs transition-colors"
+                className="px-3.5 py-1.5 rounded-[4px] bg-white hover:bg-zinc-200 text-black font-mono font-medium text-xs transition-colors"
               >
                 Connect Wallet
               </button>
@@ -814,10 +818,10 @@ export default function PlaygroundTab({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           {providers.map((p) => {
             const badgeColors = {
-              honest: "text-emerald-300 border-emerald-500/30 bg-emerald-500/10",
-              lying: "text-rose-300 border-rose-500/30 bg-rose-500/10",
-              subtle: "text-amber-300 border-amber-500/30 bg-amber-500/10",
-              community: "text-sky-300 border-sky-500/30 bg-sky-500/10",
+              honest: "text-emerald-300 border-emerald-500/35",
+              lying: "text-rose-300 border-rose-500/35",
+              subtle: "text-amber-300 border-amber-500/35",
+              community: "text-zinc-200 border-white/25",
             };
             const isSelected = selectedProvider?.wallet === p.wallet;
             const liveStats = p.chainState;
@@ -836,40 +840,37 @@ export default function PlaygroundTab({
                     if (!state.loading) update({ selectedWallet: p.wallet });
                   }
                 }}
-                className={`hynex-card text-left p-4 rounded-2xl cursor-pointer flex flex-col justify-between gap-2 ${
-                  isSelected
-                    ? "!border-teal-400/60 ring-1 ring-teal-400/25 !bg-[#121928]"
-                    : ""
+                className={`noir-panel text-left p-4 rounded-md cursor-pointer flex flex-col justify-between gap-2.5 ${
+                  isSelected ? "!border-white !bg-[#0c0c10]" : ""
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-sm font-semibold text-white truncate">
+                  <span className="font-display text-sm font-medium text-white truncate">
                     {p.name}
                   </span>
                   <span
-                    className={`text-[10px] font-mono px-2 py-0.5 border rounded-full uppercase shrink-0 ${badgeColors[p.badge]}`}
+                    className={`text-[10px] font-mono px-2 py-0.5 border rounded-[3px] uppercase tracking-wider shrink-0 ${badgeColors[p.badge]}`}
                   >
                     {p.badge}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between text-[11px] font-mono pt-1">
+                <div className="flex items-center justify-between text-[11px] font-mono">
                   {liveStats ? (
-                    <span className={insured ? "text-teal-300" : "text-amber-300"}>
-                      {insured ? `● Insured · ${avail.toFixed(2)} SOL` : "⚠ Under-Bonded"}
+                    <span className={insured ? "text-zinc-300 tabular-nums" : "text-amber-300"}>
+                      {insured ? `Insured · ${avail.toFixed(2)} SOL` : "Under-Bonded"}
                     </span>
                   ) : (
                     <span className="text-zinc-500">Coverage Pending</span>
                   )}
-                  <span className="text-zinc-500">Hover details</span>
                 </div>
 
                 {/* Secondary provider details revealed smoothly on hover / focus */}
                 <HoverExpandDrawer>
-                  <div className="pt-2.5 mt-1 border-t border-white/[0.07] space-y-1.5">
+                  <div className="pt-3 mt-1 border-t border-white/[0.07] space-y-1.5">
                     <p className="text-xs text-zinc-400 leading-relaxed">{p.description}</p>
-                    <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 pt-1">
-                      <span>{p.wallet.slice(0, 6)}…{p.wallet.slice(-4)}</span>
+                    <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500 pt-1">
+                      <span>{p.wallet.slice(0, 6)}...{p.wallet.slice(-4)}</span>
                       {liveStats && (
                         <span className="tabular-nums">
                           Slashed: {liveStats.disputesBuyerWon} ({liveStats.totalSlashedSol.toFixed(2)} SOL)
@@ -886,51 +887,51 @@ export default function PlaygroundTab({
         {selectedProvider && (
           <div className="space-y-3 pt-1">
             {!hasChainState && (
-              <div className="bg-amber-950/40 border border-amber-500/40 rounded-lg p-3.5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-[#090805] border border-amber-500/35 rounded-md p-3.5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  ⚠ <strong>Coverage Unknown</strong>: On-chain provider bond data has not loaded yet. Refresh RPC state before executing paid calls.
+                  <strong>Coverage Unknown</strong>: On-chain provider bond data has not loaded yet. Refresh RPC state before executing paid calls.
                 </span>
                 <button
                   type="button"
                   onClick={onRefresh}
-                  className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 shrink-0"
+                  className="px-2.5 py-1 rounded-[4px] border border-amber-400/40 text-amber-100 hover:bg-amber-500/15 shrink-0"
                 >
-                  ↻ Retry RPC Load
+                  Retry RPC Load
                 </button>
               </div>
             )}
 
             {hasChainState && !selectedInsured && (
-              <div className="bg-amber-950/40 border border-amber-500/40 rounded-lg p-3.5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-[#090805] border border-amber-500/35 rounded-md p-3.5 text-xs font-mono text-amber-200 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  ⚠ <strong>Under-Bonded Provider</strong>: Available bond ({selectedAvailSol.toFixed(4)} SOL) is below the {MIN_INSURED_BOND_SOL.toFixed(2)} SOL insurance minimum. Paid calls are blocked until topped up.
+                  <strong>Under-Bonded Provider</strong>: Available bond ({selectedAvailSol.toFixed(4)} SOL) is below the {MIN_INSURED_BOND_SOL.toFixed(2)} SOL insurance minimum. Paid calls are blocked until topped up.
                 </span>
                 <button
                   type="button"
                   onClick={onGoToProviders}
-                  className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 shrink-0"
+                  className="px-2.5 py-1 rounded-[4px] border border-amber-400/40 text-amber-100 hover:bg-amber-500/15 shrink-0"
                 >
-                  Top Up Bond →
+                  Top Up Bond -&gt;
                 </button>
               </div>
             )}
 
             {selectedMissingMeta && (
-              <div className="bg-amber-950/40 border border-amber-500/40 rounded-lg p-3.5 text-xs font-mono text-amber-200">
-                ⚠ Hosted calls are disabled until this provider&apos;s metadata and spec are published in the public registry.
+              <div className="bg-[#090805] border border-amber-500/35 rounded-md p-3.5 text-xs font-mono text-amber-200">
+                Hosted calls are disabled until this provider&apos;s metadata and spec are published in the public registry.
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => handleSendRequest(selectedProvider)}
                 disabled={state.loading || state.coSigning || !canPaySelected}
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-medium transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-[4px] bg-white hover:bg-zinc-200 text-black text-xs font-mono font-medium transition-colors disabled:opacity-35"
               >
                 {state.loading
-                  ? state.stageLabel || "Processing x402 request…"
-                  : `⚡ Pay 0.01 SOL & Call ${selectedProvider.name}`}
+                  ? state.stageLabel || "Processing x402 request..."
+                  : `Pay 0.01 SOL & Call ${selectedProvider.name}`}
               </button>
 
               {selectedProvider.badge === "community" && selectedProvider.hostedProxy && (
@@ -939,9 +940,9 @@ export default function PlaygroundTab({
                     type="checkbox"
                     checked={state.simulateLie}
                     onChange={(e) => update({ simulateLie: e.target.checked })}
-                    className="rounded border-white/20 bg-zinc-900"
+                    className="rounded-[3px] border-white/25 bg-black"
                   />
-                  <span>Simulate Spec Violation (`temperature=9999`)</span>
+                  <span>Simulate Spec Violation (temperature=9999)</span>
                 </label>
               )}
 
@@ -957,47 +958,45 @@ export default function PlaygroundTab({
       {responseData && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="space-y-4">
-            <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-5 space-y-3">
+            <div className="noir-panel rounded-md p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-semibold text-white">
-                  Returned HTTP JSON Payload
+                <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                  HTTP JSON Payload
                 </h3>
                 {state.paymentTxSig && (
                   <a
                     href={explorerTx(state.paymentTxSig)}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[11px] font-mono text-emerald-300 hover:underline"
+                    className="text-[11px] font-mono text-zinc-200 hover:text-white hover:underline"
                   >
-                    x402 Payment Tx ↗
+                    x402 Payment Tx -&gt;
                   </a>
                 )}
               </div>
-              <pre className="text-xs font-mono text-zinc-200 bg-zinc-950/70 rounded-lg p-3 overflow-x-auto border border-white/[0.05]">
+              <pre className="text-xs font-mono text-zinc-200 bg-black rounded-[4px] p-3.5 overflow-x-auto border border-white/[0.08]">
                 {JSON.stringify(responseData, null, 2)}
               </pre>
             </div>
 
             {verifyResult && (
-              <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-5 space-y-3">
+              <div className="noir-panel rounded-md p-5 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-semibold text-white">
-                    Deterministic Spec Verification
+                  <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                    Deterministic Spec Audit
                   </h3>
                   <span
-                    className={`text-xs font-mono font-medium px-2.5 py-0.5 rounded ${
+                    className={`text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-[3px] border ${
                       verifyResult.isValid
-                        ? "bg-emerald-500/10 text-emerald-300 border border-emerald-500/30"
-                        : "bg-rose-500/10 text-rose-300 border border-rose-500/30"
+                        ? "text-emerald-300 border-emerald-500/35"
+                        : "text-rose-300 border-rose-500/35"
                     }`}
                   >
-                    {verifyResult.isValid
-                      ? "✓ PASS (Valid Response)"
-                      : "✕ FAIL (Spec Violation Detected)"}
+                    {verifyResult.isValid ? "PASS · Valid" : "FAIL · Violation"}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-white/[0.08] border border-white/[0.08] rounded-[4px] overflow-hidden text-xs font-mono">
                   {(
                     [
                       ["specHashMatch", "Spec Hash"],
@@ -1009,13 +1008,11 @@ export default function PlaygroundTab({
                   ).map(([key, label]) => (
                     <div
                       key={key}
-                      className={`px-2 py-1.5 rounded-lg text-center ${
-                        verifyResult[key]
-                          ? "bg-emerald-950/40 text-emerald-300 border border-emerald-500/20"
-                          : "bg-rose-950/40 text-rose-300 border border-rose-500/20"
+                      className={`px-2 py-2 text-center bg-[#040406] ${
+                        verifyResult[key] ? "text-emerald-300" : "text-rose-400"
                       }`}
                     >
-                      <span className="block text-[10px] text-zinc-400 mb-0.5">{label}</span>
+                      <span className="block text-[10px] text-zinc-500 mb-0.5">{label}</span>
                       {verifyResult[key] ? "PASS" : "FAIL"}
                     </div>
                   ))}
@@ -1026,7 +1023,7 @@ export default function PlaygroundTab({
                     {verifyResult.errors.map((e, i) => (
                       <div
                         key={i}
-                        className="text-xs font-mono text-rose-300 pl-2.5 border-l-2 border-rose-500/40"
+                        className="text-xs font-mono text-rose-300 pl-2.5 border-l border-rose-500/50"
                       >
                         {e}
                       </div>
@@ -1037,10 +1034,10 @@ export default function PlaygroundTab({
             )}
 
             {receipt && verifyResult && (
-              <div className="bg-zinc-900/50 border border-white/10 rounded-xl p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-sm font-semibold text-white">
-                    On-Chain Dispute & Arbiter Settlement
+              <div className="noir-panel rounded-md p-5 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400">
+                    On-Chain Dispute Settlement
                   </h3>
                   <span className="text-[11px] font-mono text-zinc-500">
                     Deposit: 0.0100 SOL (refunded if BuyerWins)
@@ -1048,18 +1045,18 @@ export default function PlaygroundTab({
                 </div>
 
                 {state.needsProviderSig && (
-                  <div className="bg-zinc-950/70 border border-amber-500/30 rounded-lg p-3 space-y-2 text-xs font-mono">
-                    <p className="text-amber-200">
-                      Hosted Test Route cannot forge your wallet&apos;s private key. If you own this provider wallet, co-sign the 249-byte receipt with Phantom/Solflare to enable on-chain Ed25519 disputes:
+                  <div className="bg-[#090805] border border-amber-500/35 rounded-[4px] p-3.5 space-y-2.5 text-xs font-mono">
+                    <p className="text-amber-200 leading-relaxed">
+                      Hosted Test Route cannot forge your wallet&apos;s private key. If you own this provider wallet, co-sign the 249-byte receipt with Phantom or Solflare to enable on-chain Ed25519 disputes:
                     </p>
                     {publicKey && publicKey.equals(receipt.provider) && (
                       <button
                         type="button"
                         onClick={handleCoSignTestReceipt}
                         disabled={state.coSigning}
-                        className="px-3 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs disabled:opacity-50"
+                        className="px-3 py-1.5 rounded-[4px] bg-white hover:bg-zinc-200 text-black text-xs font-medium disabled:opacity-50"
                       >
-                        {state.coSigning ? "Signing…" : "✍ Co-Sign 249-Byte Receipt with Wallet"}
+                        {state.coSigning ? "Signing..." : "Co-Sign 249-Byte Receipt"}
                       </button>
                     )}
                   </div>
@@ -1070,24 +1067,24 @@ export default function PlaygroundTab({
                     type="button"
                     onClick={handleOpenDispute}
                     disabled={state.disputeLoading || !connected || !state.signatureBase64}
-                    className={`w-full px-4 py-2.5 rounded-lg text-xs font-mono font-medium transition-colors ${
+                    className={`w-full px-4 py-2.5 rounded-[4px] text-xs font-mono font-medium transition-colors ${
                       !verifyResult.isValid
-                        ? "bg-rose-600 hover:bg-rose-500 text-white"
-                        : "bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-white/10"
-                    } disabled:opacity-50`}
+                        ? "bg-white hover:bg-zinc-200 text-black"
+                        : "border border-white/15 hover:border-white/40 text-zinc-200"
+                    } disabled:opacity-35`}
                   >
                     {state.disputeLoading
-                      ? "Submitting on Solana Devnet…"
+                      ? "Submitting on Solana Devnet..."
                       : !verifyResult.isValid
-                      ? "🚨 Raise On-Chain Dispute (open_dispute)"
+                      ? "Raise On-Chain Dispute (open_dispute)"
                       : "Raise On-Chain Dispute (Challenge Plausible Response)"}
                   </button>
                 ) : (
                   <div className="space-y-3">
-                    <div className="text-xs font-mono text-emerald-300">
-                      ✓ Dispute opened on Solana Devnet
+                    <div className="text-xs font-mono text-emerald-400">
+                      Dispute opened on Solana Devnet
                     </div>
-                    <div className="text-xs font-mono space-y-1.5 bg-zinc-950/60 rounded-lg p-3 border border-white/[0.05]">
+                    <div className="text-xs font-mono space-y-1.5 bg-black rounded-[4px] p-3 border border-white/[0.08]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-zinc-500">Dispute PDA</span>
                         <span className="flex items-center gap-1 text-zinc-200 truncate">
@@ -1101,35 +1098,32 @@ export default function PlaygroundTab({
                           href={explorerTx(state.disputeTxSig)}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-emerald-300 hover:underline truncate"
+                          className="text-zinc-200 hover:text-white hover:underline truncate"
                         >
-                          {state.disputeTxSig.slice(0, 18)}…{state.disputeTxSig.slice(-8)} ↗
+                          {state.disputeTxSig.slice(0, 18)}...{state.disputeTxSig.slice(-8)} -&gt;
                         </a>
                       </div>
                     </div>
 
-                    <div className="bg-zinc-950/70 border border-amber-500/20 rounded-lg p-4 space-y-2.5">
+                    <div className="bg-black border border-white/[0.1] rounded-[4px] p-4 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-mono text-amber-300 font-semibold">
-                          ⧗ Open for Community Voting &amp; Arbiter Review
+                        <span className="text-xs font-mono text-white font-medium">
+                          Open for Community Voting &amp; Arbiter Review
                         </span>
-                        <span className="text-[11px] font-mono text-zinc-400">
-                          Min Buyer Close Wait: 1 day (24h)
+                        <span className="text-[11px] font-mono text-zinc-500">
+                          Buyer Lock: 24h min
                         </span>
                       </div>
                       <p className="text-xs text-zinc-400 leading-relaxed">
-                        Every connected wallet can now vote for <strong className="text-emerald-300">Buyer</strong> or{" "}
-                        <strong className="text-sky-300">Provider</strong> on this dispute. Only the{" "}
-                        <strong className="text-zinc-200">Arbiter</strong> (in the Arbiter tab) or you as the{" "}
-                        <strong className="text-zinc-200">Buyer</strong> (after 1 day minimum, decided by majority vote) can close it.
+                        Any neutral wallet can vote for Buyer or Provider on this dispute. Only the Arbiter (anytime) or you as the Buyer (after 1 day minimum by majority vote) can close it.
                       </p>
                       {onGoToDisputes && (
                         <button
                           type="button"
                           onClick={onGoToDisputes}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-xs font-mono text-emerald-300 transition-colors"
+                          className="px-3.5 py-1.5 rounded-[4px] bg-white hover:bg-zinc-200 text-black text-xs font-mono font-medium transition-colors"
                         >
-                          View &amp; Vote in Disputes Tab →
+                          View &amp; Vote in Disputes Tab -&gt;
                         </button>
                       )}
                     </div>
@@ -1141,40 +1135,37 @@ export default function PlaygroundTab({
 
           <div className="space-y-4">
             {receipt && (
-              <div className="hynex-card rounded-2xl p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-sm font-semibold text-white">
+              <article tabIndex={0} className="noir-panel rounded-md p-5 space-y-3">
+                <header className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-400">
                     249-Byte Ed25519 Receipt
                   </h3>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-500/10 border border-teal-400/25 text-teal-300">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-[3px] border border-white/15 text-zinc-300">
                     v{receipt.version} · Canonical
                   </span>
-                </div>
+                </header>
 
-                {/* Minimal primary receipt summary */}
                 <dl className="space-y-2 text-xs font-mono">
                   {[
                     {
                       label: "Price Paid",
                       value: `${(Number(receipt.price) / 1e9).toFixed(4)} SOL`,
-                      copy: false,
                     },
                     {
                       label: "Timestamp",
                       value: new Date(Number(receipt.timestamp) * 1000).toLocaleTimeString(),
-                      copy: false,
                     },
                   ].map(({ label, value }) => (
                     <div
                       key={label}
-                      className="flex items-center justify-between gap-3 py-1 border-b border-white/[0.05]"
+                      className="flex items-center justify-between gap-3 py-1 border-b border-white/[0.06]"
                     >
                       <dt className="text-zinc-500 shrink-0">{label}</dt>
-                      <dd className="text-zinc-200 text-right">{value}</dd>
+                      <dd className="text-zinc-200 text-right tabular-nums">{value}</dd>
                     </div>
                   ))}
 
-                  <div className="flex items-center justify-between gap-3 py-1 border-b border-white/[0.05]">
+                  <div className="flex items-center justify-between gap-3 py-1 border-b border-white/[0.06]">
                     <dt className="text-zinc-500 shrink-0">Payment Ref</dt>
                     <dd className="text-right">
                       {decodedPayRefSig ? (
@@ -1182,20 +1173,19 @@ export default function PlaygroundTab({
                           href={explorerTx(decodedPayRefSig)}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-teal-300 hover:underline"
+                          className="text-zinc-200 hover:text-white hover:underline"
                         >
-                          {decodedPayRefSig.slice(0, 10)}…{decodedPayRefSig.slice(-6)} ↗
+                          {decodedPayRefSig.slice(0, 10)}...{decodedPayRefSig.slice(-6)} -&gt;
                         </a>
                       ) : (
-                        <span className="text-zinc-400">Zeroed</span>
+                        <span className="text-zinc-500">Zeroed</span>
                       )}
                     </dd>
                   </div>
                 </dl>
 
-                {/* Cryptographic commitments & raw hashes glide open on hover/focus */}
                 <HoverExpandDrawer>
-                  <div className="pt-2 space-y-2 border-t border-white/[0.06]">
+                  <div className="pt-2 space-y-2 border-t border-white/[0.07]">
                     <dl className="space-y-1.5 text-[11px] font-mono">
                       {[
                         { label: "Provider", value: receipt.provider.toBase58(), copy: true },
@@ -1215,7 +1205,7 @@ export default function PlaygroundTab({
                           <dt className="text-zinc-500 shrink-0">{label}</dt>
                           <dd className="text-zinc-300 flex items-center gap-1 min-w-0">
                             <span className="truncate max-w-[190px]">
-                              {value.length > 24 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value}
+                              {value.length > 24 ? `${value.slice(0, 10)}...${value.slice(-8)}` : value}
                             </span>
                             {copy && <CopyBtn value={value} />}
                           </dd>
@@ -1224,7 +1214,7 @@ export default function PlaygroundTab({
                     </dl>
                   </div>
                 </HoverExpandDrawer>
-              </div>
+              </article>
             )}
           </div>
         </div>
