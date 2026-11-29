@@ -673,7 +673,7 @@ function DashboardInner({
     <div className="min-h-screen w-full bg-black text-zinc-100 flex flex-col">
       {/* EDITORIAL NOIR HEADER */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-black/95 backdrop-blur-md">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-2.5 sm:py-0 sm:h-16 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-2.5">
           {/* Left Wordmark & Cluster Tag */}
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-7 h-7 rounded-[4px] bg-white text-black flex items-center justify-center font-mono text-[11px] font-bold tracking-tighter shrink-0">
@@ -690,9 +690,9 @@ function DashboardInner({
           </div>
 
           {/* Right Utility Strip */}
-          <div className="flex items-center gap-2 sm:gap-3 text-xs font-mono">
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2 sm:gap-3 text-xs font-mono w-full sm:w-auto">
             {/* Search Input (always accessible + clear control) */}
-            <div className="relative flex items-center">
+            <div className="relative flex items-center flex-1 min-w-[130px] sm:flex-initial">
               <label htmlFor="dashboard-search" className="sr-only">
                 Search providers or disputes
               </label>
@@ -702,7 +702,7 @@ function DashboardInner({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter wallet or PDA"
-                className="w-32 sm:w-44 lg:w-52 pr-7 px-3 py-1.5 rounded-[4px] bg-[#060608] border border-white/[0.1] text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-white/40 transition-colors"
+                className="w-full sm:w-44 lg:w-52 pr-7 px-3 py-1.5 rounded-[4px] bg-[#060608] border border-white/[0.1] text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-white/40 transition-colors"
               />
               {searchQuery && (
                 <button
@@ -887,9 +887,9 @@ function DashboardInner({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-white/[0.08] border border-white/[0.08] rounded-md overflow-hidden">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-white/[0.08] border border-white/[0.08] rounded-md">
             {/* Cell 1: Bond Coverage */}
-            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3">
+            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3 rounded-t-md sm:rounded-tr-none lg:rounded-bl-md">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
                   Bond Coverage
@@ -914,7 +914,7 @@ function DashboardInner({
             </div>
 
             {/* Cell 2: Providers */}
-            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3">
+            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3 sm:rounded-tr-md lg:rounded-tr-none">
               <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
                 Registered Providers
               </span>
@@ -930,7 +930,7 @@ function DashboardInner({
             </div>
 
             {/* Cell 3: Slashed */}
-            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3">
+            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3 sm:rounded-bl-md lg:rounded-bl-none">
               <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
                 Total Bond Slashed
               </span>
@@ -944,7 +944,7 @@ function DashboardInner({
             </div>
 
             {/* Cell 4: Disputes & Governance */}
-            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3">
+            <div className="bg-[#050507] p-5 flex flex-col justify-between gap-3 rounded-b-md sm:rounded-bl-none lg:rounded-tr-md">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
                   Open Disputes

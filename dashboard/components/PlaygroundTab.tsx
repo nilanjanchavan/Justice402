@@ -776,7 +776,7 @@ export default function PlaygroundTab({
               label="0.01 SOL / call"
               title="x402 Paid API Call + Spec Insurance"
             >
-              Calls the selected provider over HTTP 402, settles native SOL on Devnet, verifies the 249-byte Ed25519 receipt and JSON schema, and unlocks on-chain dispute filing if violated.
+              Calls the selected provider over HTTP 402, settles native SOL on Devnet, decodes the canonical 249-byte receipt and checks the response against the committed spec, and unlocks on-chain dispute filing if violated.
             </HoverTopicBadge>
           </div>
           <div className="flex items-center gap-2">

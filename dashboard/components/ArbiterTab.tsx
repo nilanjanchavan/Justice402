@@ -373,7 +373,7 @@ export default function ArbiterTab({
     <section className="space-y-6">
       {/* Compact On-Chain Config Status Bar */}
       <div className="noir-panel rounded-md px-4 py-3 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
-        <span className="text-zinc-500">
+        <span className="text-zinc-400">
           Config Arbiter (<span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}...</span>)
         </span>
         <span className={signerStatusColor}>{signerStatusLabel}</span>
@@ -397,7 +397,7 @@ export default function ArbiterTab({
 
           <div className="bg-black border border-white/[0.08] rounded-[4px] p-3.5 text-xs font-mono space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Connected Wallet</span>
+              <span className="text-zinc-400">Connected Wallet</span>
               {connected ? (
                 <span
                   className={
@@ -428,7 +428,7 @@ export default function ArbiterTab({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Backend Portal Wallet Env</span>
+              <span className="text-zinc-400">Backend Portal Wallet Env</span>
               <span
                 className={
                   statusLoading || statusError
@@ -449,7 +449,7 @@ export default function ArbiterTab({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-500">Backend Portal Password Env</span>
+              <span className="text-zinc-400">Backend Portal Password Env</span>
               <span
                 className={
                   statusLoading || statusError
@@ -507,7 +507,7 @@ export default function ArbiterTab({
               <span className="text-[11px] font-mono px-2.5 py-1 rounded-[3px] border border-emerald-500/35 text-emerald-300">
                 Arbiter Authenticated ({authorizedArbiter.slice(0, 6)}...)
               </span>
-              <span className="text-xs font-mono text-zinc-500">
+              <span className="text-xs font-mono text-zinc-400">
                 {openDisputes.length} open dispute(s)
               </span>
             </div>
@@ -531,7 +531,7 @@ export default function ArbiterTab({
           </div>
 
           {visibleDisputes.length === 0 ? (
-            <div className="noir-panel rounded-md p-8 text-center text-xs font-mono text-zinc-500">
+            <div className="noir-panel rounded-md p-8 text-center text-xs font-mono text-zinc-400">
               No open disputes pending arbitration on Devnet.
             </div>
           ) : (
@@ -562,16 +562,16 @@ export default function ArbiterTab({
                         <div className="text-white font-medium">
                           Dispute PDA: {d.pda}
                         </div>
-                        <div className="text-zinc-500">
+                        <div className="text-zinc-400">
                           Buyer: <span className="text-zinc-300">{d.buyer}</span> · Provider:{" "}
                           <span className="text-zinc-300">{d.provider}</span>
                         </div>
-                        <div className="text-zinc-500 tabular-nums">
+                        <div className="text-zinc-400 tabular-nums">
                           Claim: <span className="text-white">{d.claimAmountSol.toFixed(4)} SOL</span> · Deposit:{" "}
                           <span className="text-white">{d.depositAmountSol.toFixed(4)} SOL</span> · Evidence:{" "}
                           <span className="text-zinc-300">{d.evidenceHashHex.slice(0, 16)}...</span>
                         </div>
-                        <div className="text-zinc-500 tabular-nums">
+                        <div className="text-zinc-400 tabular-nums">
                           Community Votes:{" "}
                           <span className="text-white">Buyer {tally?.buyerVotes ?? 0}</span> ·{" "}
                           <span className="text-zinc-300">Provider {tally?.providerVotes ?? 0}</span>
@@ -591,7 +591,7 @@ export default function ArbiterTab({
                           {d.status}
                         </span>
                         {isOpen && (
-                          <div className="text-[11px] text-zinc-500 space-y-0.5 tabular-nums">
+                          <div className="text-[11px] text-zinc-400 space-y-0.5 tabular-nums">
                             <div>
                               {remainingSec > 0
                                 ? `Arbiter window: ${formatDuration(remainingSec)} left`
@@ -615,7 +615,7 @@ export default function ArbiterTab({
                           <div>
                             <label
                               htmlFor={`evidence-${d.pda}`}
-                              className="block text-[11px] font-mono text-zinc-500 mb-1"
+                              className="block text-[11px] font-mono text-zinc-400 mb-1"
                             >
                               Optional Evidence JSON Override (if not auto-cached on server)
                             </label>
@@ -635,7 +635,7 @@ export default function ArbiterTab({
                         {audit?.hasEvidence && audit.auditReport && (
                           <div className="bg-black border border-white/[0.08] rounded-[4px] p-3.5 space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                              <span className="text-zinc-500">Deterministic Audit Report</span>
+                              <span className="text-zinc-400">Deterministic Audit Report</span>
                               <span
                                 className={
                                   audit.recommendedRuling === "BuyerWins"
