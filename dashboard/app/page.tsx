@@ -14,7 +14,10 @@ import {
   OnChainProvider,
   PROGRAM_ID,
 } from "../lib/solana";
-import { buildTopUpTransaction } from "../lib/dispute-client";
+import {
+  buildClaimTimeoutTransaction,
+  buildTopUpTransaction,
+} from "../lib/dispute-client";
 import {
   mergeProvidersWithRegistry,
   RegistryMetadata,
@@ -100,7 +103,8 @@ function DashboardInner({
   const [voteTallies, setVoteTallies] = useState<Record<string, DisputeVoteTallyInfo>>({});
   const [minBuyerCloseWaitSec, setMinBuyerCloseWaitSec] = useState<number>(86400);
   const [votingKey, setVotingKey] = useState<string | null>(null);
-  const [closingPda, setClosingPda] = useState<string | null>(null);
+  const [closingPdas, setClosingPdas] = useState<Set<string>>(() => new Set());
+  const [claimingPdas, setClaimingPdas] = useState<Set<string>>(() => new Set());
   const [nowUnix, setNowUnix] = useState<number>(() => Math.floor(Date.now() / 1000));
   const [topUpAmounts, setTopUpAmounts] = useState<Record<string, string>>({});
   const [topUpLoadingWallet, setTopUpLoadingWallet] = useState<string | null>(null);
@@ -111,8 +115,18 @@ function DashboardInner({
 
   const tableCaptionId = useId();
   const loadSeqRef = useRef(0);
+  const voteFetchSeqRef = useRef(0);
+  const voteMutationEpochRef = useRef(0);
+  const currentViewer = publicKey?.toBase58() || "";
+  const activeViewerRef = useRef(currentViewer);
+  activeViewerRef.current = currentViewer;
+
   const isLocalhostRpc =
     rpcUrl.includes("127.0.0.1") || rpcUrl.includes("localhost");
+  const isApiClusterMismatch =
+    isLocalhostRpc &&
+    !DEFAULT_PROVIDER_URL.includes("127.0.0.1") &&
+    !DEFAULT_PROVIDER_URL.includes("localhost");
 
   const loadLiveState = useCallback(async (targetRpc: string) => {
     const reqId = ++loadSeqRef.current;
@@ -137,14 +151,45 @@ function DashboardInner({
     }
   }, []);
 
+  const refreshVoteTallies = useCallback(async () => {
+    if (isApiClusterMismatch) return;
+    const expectedViewer = activeViewerRef.current;
+    const reqId = ++voteFetchSeqRef.current;
+    const mutationEpoch = voteMutationEpochRef.current;
+    try {
+      const viewerQuery = expectedViewer
+        ? `?viewer=${encodeURIComponent(expectedViewer)}`
+        : "";
+      const vRes = await fetch(`${DEFAULT_PROVIDER_URL}/disputes/votes${viewerQuery}`).catch(
+        () => null
+      );
+      if (!vRes || !vRes.ok) return;
+      const vData = await vRes.json().catch(() => null);
+      if (
+        reqId !== voteFetchSeqRef.current ||
+        expectedViewer !== activeViewerRef.current ||
+        mutationEpoch !== voteMutationEpochRef.current
+      ) {
+        return;
+      }
+      if (vData && typeof vData.tallies === "object" && vData.tallies) {
+        setVoteTallies(vData.tallies);
+      }
+      if (typeof vData?.minBuyerCloseWaitSec === "number" && vData.minBuyerCloseWaitSec > 0) {
+        setMinBuyerCloseWaitSec(vData.minBuyerCloseWaitSec);
+      }
+    } catch {
+      // ignore transient poll failures
+    }
+  }, [isApiClusterMismatch]);
+
   const refreshHealthAndRegistry = useCallback(async () => {
     setApiStatus((cur) => (cur === "online" ? "online" : "checking"));
     try {
-      const viewerQuery = publicKey ? `?viewer=${encodeURIComponent(publicKey.toBase58())}` : "";
-      const [hRes, rRes, vRes] = await Promise.all([
+      const [hRes, rRes] = await Promise.all([
         fetch(`${DEFAULT_PROVIDER_URL}/health`).catch(() => null),
         fetch(`${DEFAULT_PROVIDER_URL}/providers/registry`).catch(() => null),
-        fetch(`${DEFAULT_PROVIDER_URL}/disputes/votes${viewerQuery}`).catch(() => null),
+        refreshVoteTallies(),
       ]);
       if (hRes && hRes.ok) {
         const h = await hRes.json().catch(() => null);
@@ -166,28 +211,25 @@ function DashboardInner({
           setRegistryEntries(data.providers);
         }
       }
-
-      if (vRes && vRes.ok) {
-        const vData = await vRes.json().catch(() => null);
-        if (vData && typeof vData.tallies === "object" && vData.tallies) {
-          setVoteTallies(vData.tallies);
-        }
-        if (typeof vData?.minBuyerCloseWaitSec === "number" && vData.minBuyerCloseWaitSec > 0) {
-          setMinBuyerCloseWaitSec(vData.minBuyerCloseWaitSec);
-        }
-      }
     } catch {
       setProviderHealth(null);
       setApiStatus("offline");
     }
-  }, [publicKey]);
+  }, [refreshVoteTallies]);
+
+  useEffect(() => {
+    refreshVoteTallies();
+  }, [currentViewer, refreshVoteTallies]);
 
   useEffect(() => {
     const id = setInterval(() => {
       setNowUnix(Math.floor(Date.now() / 1000));
+      if (activeTab === "disputes" || activeTab === "arbiter") {
+        refreshVoteTallies();
+      }
     }, 10_000);
     return () => clearInterval(id);
-  }, []);
+  }, [activeTab, refreshVoteTallies]);
 
   // Automatically retry waking the free-tier Render API up to 2 times if offline on initial load
   useEffect(() => {
@@ -306,6 +348,13 @@ function DashboardInner({
   };
 
   const handleCastVote = async (disputePda: string, choice: "buyer" | "provider") => {
+    if (isApiClusterMismatch) {
+      toast({
+        type: "error",
+        text: "Cluster mismatch: backend voting API runs on Devnet. Switch cluster selector to Devnet.",
+      });
+      return;
+    }
     if (!connected || !publicKey) {
       toast({ type: "info", text: "Connect a wallet first to vote on this dispute." });
       return;
@@ -351,11 +400,14 @@ function DashboardInner({
         throw new Error(voteData.error || `Vote rejected (HTTP ${voteRes.status})`);
       }
 
-      if (voteData.tally) {
+      voteMutationEpochRef.current += 1;
+      if (voteData.tally && wallet === activeViewerRef.current) {
         setVoteTallies((prev) => ({
           ...prev,
           [disputePda]: voteData.tally,
         }));
+      } else {
+        refreshVoteTallies();
       }
 
       toast({
@@ -374,6 +426,13 @@ function DashboardInner({
   };
 
   const handleBuyerCloseDispute = async (dispute: OnChainDispute) => {
+    if (isApiClusterMismatch) {
+      toast({
+        type: "error",
+        text: "Cluster mismatch: backend buyer-close API runs on Devnet. Switch cluster selector to Devnet.",
+      });
+      return;
+    }
     if (!connected || !publicKey) {
       toast({ type: "info", text: "Connect the buyer wallet to close this dispute." });
       return;
@@ -393,7 +452,7 @@ function DashboardInner({
       return;
     }
 
-    setClosingPda(dispute.pda);
+    setClosingPdas((prev) => new Set(prev).add(dispute.pda));
     try {
       const res = await fetch(`${DEFAULT_PROVIDER_URL}/disputes/buyer-close`, {
         method: "POST",
@@ -436,7 +495,60 @@ function DashboardInner({
         text: msg.toLowerCase().includes("user rejected") ? "Buyer close cancelled." : msg,
       });
     } finally {
-      setClosingPda(null);
+      setClosingPdas((prev) => {
+        const next = new Set(prev);
+        next.delete(dispute.pda);
+        return next;
+      });
+    }
+  };
+
+  const handleClaimTimeout = async (dispute: OnChainDispute) => {
+    if (!connected || !publicKey || publicKey.toBase58() !== dispute.buyer) {
+      toast({ type: "info", text: "Connect the dispute buyer wallet to claim a timeout refund." });
+      return;
+    }
+    setClaimingPdas((prev) => new Set(prev).add(dispute.pda));
+    try {
+      const tx = await buildClaimTimeoutTransaction({
+        connection,
+        callerPubkey: publicKey,
+        disputePda: new PublicKey(dispute.pda),
+        providerWallet: new PublicKey(dispute.provider),
+        buyerWallet: new PublicKey(dispute.buyer),
+      });
+      const sig = await sendTransaction(tx, connection);
+      const conf = await connection.confirmTransaction(
+        {
+          signature: sig,
+          blockhash: tx.recentBlockhash!,
+          lastValidBlockHeight: tx.lastValidBlockHeight!,
+        },
+        "confirmed"
+      );
+      if (conf.value.err) {
+        throw new Error(`Claim timeout failed on-chain: ${JSON.stringify(conf.value.err)}`);
+      }
+      toast({
+        type: "success",
+        text: "Timeout refund settled on Solana!",
+        link: { label: "Explorer", href: explorerTxUrl(sig) },
+      });
+      handleFullRefresh();
+    } catch (err: any) {
+      const msg = err?.message || "Claim timeout failed";
+      toast({
+        type: msg.toLowerCase().includes("user rejected") ? "warning" : "error",
+        text: msg.toLowerCase().includes("user rejected")
+          ? "Timeout claim cancelled."
+          : msg,
+      });
+    } finally {
+      setClaimingPdas((prev) => {
+        const next = new Set(prev);
+        next.delete(dispute.pda);
+        return next;
+      });
     }
   };
 
@@ -1048,7 +1160,7 @@ function DashboardInner({
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
                 <p className="text-xs font-mono text-zinc-400">
-                  Community voting is open to all connected wallets · Only the Arbiter (Arbiter tab) or the dispute Buyer (after 1 day minimum, by majority vote) can close an open dispute
+                  Community voting is open to connected wallets (excluding the dispute buyer &amp; provider) · Only the Arbiter (Arbiter tab) or the dispute Buyer (after 1 day minimum, by majority vote) can close an open dispute
                 </p>
                 <span
                   className={`text-xs font-mono ${
@@ -1196,7 +1308,11 @@ function DashboardInner({
                                 `${(d.claimAmountSol + d.depositAmountSol).toFixed(4)} SOL (Claim + Deposit)`
                               ) : d.status === "Open" ? (
                                 <div className="space-y-2">
-                                  {!connected ? (
+                                  {isApiClusterMismatch ? (
+                                    <div className="text-[11px] font-normal text-amber-300">
+                                      Backend voting/buyer-close API targets Devnet. Switch cluster selector to Devnet.
+                                    </div>
+                                  ) : !connected ? (
                                     <div className="text-[11px] font-normal text-zinc-400">
                                       Connect another wallet to vote Buyer or Provider.
                                     </div>
@@ -1246,27 +1362,45 @@ function DashboardInner({
                                   </div>
 
                                   {isBuyer && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleBuyerCloseDispute(d)}
-                                      disabled={
-                                        closingPda === d.pda ||
-                                        !minWaitMet ||
-                                        totalVotes === 0 ||
-                                        isTied
-                                      }
-                                      className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono transition-colors disabled:opacity-40"
-                                    >
-                                      {closingPda === d.pda
-                                        ? "Signing Close…"
-                                        : !minWaitMet
-                                        ? `Close Locked (${formatCountdown(remainingSec)})`
-                                        : totalVotes === 0
-                                        ? "Close Needs Community Votes"
-                                        : isTied
-                                        ? "Close Locked (Vote Tied)"
-                                        : `🗳 Close by Vote (${majorityLabel})`}
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleBuyerCloseDispute(d)}
+                                        disabled={
+                                          isApiClusterMismatch ||
+                                          closingPdas.has(d.pda) ||
+                                          !minWaitMet ||
+                                          totalVotes === 0 ||
+                                          isTied
+                                        }
+                                        className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-mono transition-colors disabled:opacity-40"
+                                      >
+                                        {closingPdas.has(d.pda)
+                                          ? "Signing Close…"
+                                          : !minWaitMet
+                                          ? `Close Locked (${formatCountdown(remainingSec)})`
+                                          : totalVotes === 0
+                                          ? "Close Needs Community Votes"
+                                          : isTied
+                                          ? "Close Locked (Vote Tied)"
+                                          : `🗳 Close by Vote (${majorityLabel})`}
+                                      </button>
+                                      {minWaitMet &&
+                                        totalVotes === 0 &&
+                                        nowUnix >=
+                                          d.openedAt + (onChainConfig?.resolveTimeoutSec || 86400) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleClaimTimeout(d)}
+                                            disabled={claimingPdas.has(d.pda)}
+                                            className="px-2.5 py-1 rounded bg-zinc-700 hover:bg-zinc-600 text-zinc-100 text-xs font-mono transition-colors disabled:opacity-50"
+                                          >
+                                            {claimingPdas.has(d.pda)
+                                              ? "Claiming…"
+                                              : "⏱ Claim Timeout Refund (No Votes)"}
+                                          </button>
+                                        )}
+                                    </div>
                                   )}
                                 </div>
                               ) : (
@@ -1306,6 +1440,7 @@ function DashboardInner({
             <ArbiterTab
               disputes={onChainDisputes}
               voteTallies={voteTallies}
+              minBuyerCloseWaitSec={minBuyerCloseWaitSec}
               onChainConfig={onChainConfig}
               onRefresh={handleFullRefresh}
               onRunUpdate={handleRunUpdate}

@@ -25,4 +25,5 @@ dashboard/public/demo-run.json
 dashboard/node_modules/
 services/provider-api/.registry-cache.json
 services/provider-api/.dispute-votes.json
+services/provider-api/.dispute-votes/
 test-ledger/

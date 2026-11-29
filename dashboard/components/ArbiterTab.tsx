@@ -40,6 +40,7 @@ function formatDuration(sec: number): string {
 export default function ArbiterTab({
   disputes,
   voteTallies,
+  minBuyerCloseWaitSec,
   onChainConfig,
   onRefresh,
   onRunUpdate,
@@ -47,6 +48,7 @@ export default function ArbiterTab({
 }: {
   disputes: OnChainDispute[];
   voteTallies?: Record<string, DisputeVoteTallyInfo>;
+  minBuyerCloseWaitSec?: number;
   onChainConfig: OnChainConfig | null;
   onRefresh: () => void;
   onRunUpdate: (runData: any) => void;
@@ -338,6 +340,32 @@ export default function ArbiterTab({
   const configMatchesPortal = Boolean(
     configKnown && authorizedArbiter && resolvedConfigArbiter === authorizedArbiter
   );
+  const backendSignerReady = Boolean(
+    configKnown &&
+      statusInfo?.configured &&
+      statusInfo?.arbiterWallet &&
+      statusInfo.arbiterWallet === resolvedConfigArbiter
+  );
+  const signerStatusLabel = !configKnown
+    ? statusLoading
+      ? "Checking…"
+      : "Pending"
+    : configMatchesPortal
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Direct Portal Signer`
+    : !statusInfo
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Checking Backend Signer…`
+    : !statusInfo.configured
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Backend Key Missing`
+    : backendSignerReady
+    ? `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Delegated Backend Signer`
+    : `${resolvedConfigArbiter!.slice(0, 6)}…${resolvedConfigArbiter!.slice(-4)} · Backend Signer Mismatch`;
+  const signerStatusColor =
+    !configKnown || !statusInfo
+      ? "text-zinc-400"
+      : configMatchesPortal || backendSignerReady
+      ? "text-emerald-300"
+      : "text-amber-300";
+
   const openDisputes = disputes.filter((d) => d.status === "Open");
   const visibleDisputes = showResolved ? disputes : openDisputes;
 
@@ -349,15 +377,7 @@ export default function ArbiterTab({
           On-Chain Config Arbiter (
           <span className="text-zinc-200">{CONFIG_PDA.toBase58().slice(0, 8)}…</span>):
         </span>
-        <span className={configKnown ? "text-emerald-300" : "text-zinc-400"}>
-          {resolvedConfigArbiter
-            ? `${resolvedConfigArbiter.slice(0, 6)}…${resolvedConfigArbiter.slice(-4)} · ${
-                configMatchesPortal ? "Direct Portal Signer" : "Delegated Backend Signer"
-              }`
-            : statusLoading
-            ? "Checking…"
-            : "Pending"}
-        </span>
+        <span className={signerStatusColor}>{signerStatusLabel}</span>
       </div>
 
       {!authToken ? (
@@ -524,7 +544,12 @@ export default function ArbiterTab({
                 const resolveTimeout = onChainConfig?.resolveTimeoutSec || 86400;
                 const deadline = d.openedAt + resolveTimeout;
                 const remainingSec = deadline - nowSec;
+                const buyerWaitSec = Math.max(86400, minBuyerCloseWaitSec || 0, resolveTimeout);
+                const buyerWaitRemaining = d.openedAt + buyerWaitSec - nowSec;
                 const tally = voteTallies?.[d.pda];
+                const totalVotes = (tally?.buyerVotes ?? 0) + (tally?.providerVotes ?? 0);
+                const hasMajority =
+                  totalVotes > 0 && tally?.buyerVotes !== tally?.providerVotes;
                 const isAuditing = auditingPdas.has(d.pda);
                 const isSettling = settlingPdas.has(d.pda);
 
@@ -567,10 +592,19 @@ export default function ArbiterTab({
                           {d.status}
                         </span>
                         {isOpen && (
-                          <div className="text-[11px] text-zinc-400">
-                            {remainingSec > 0
-                              ? `Resolve window: ${formatDuration(remainingSec)} left`
-                              : "1-day vote-close unlocked"}
+                          <div className="text-[11px] text-zinc-400 space-y-0.5">
+                            <div>
+                              {remainingSec > 0
+                                ? `Arbiter window: ${formatDuration(remainingSec)} left`
+                                : "Arbiter window elapsed"}
+                            </div>
+                            <div>
+                              {buyerWaitRemaining > 0
+                                ? `Buyer vote-close: ${formatDuration(buyerWaitRemaining)} wait`
+                                : hasMajority
+                                ? "Buyer close eligible (majority ready)"
+                                : "1-day wait met (needs non-tied majority)"}
+                            </div>
                           </div>
                         )}
                       </div>

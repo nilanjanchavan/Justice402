@@ -55,7 +55,11 @@ export interface DisputesRouterOptions {
   rpcUrl?: string;
   arbiterKeypair?: Keypair;
   votesStore?: Map<string, Map<string, DisputeVoteRecord>>;
-  persistFilePath?: string;
+  votesDirPath?: string;
+  persistDisputeVotes?: (
+    disputePda: string,
+    records: DisputeVoteRecord[]
+  ) => Promise<void>;
 }
 
 function buildVoteChallengeMessage(params: {
@@ -83,53 +87,81 @@ function formatDurationShort(seconds: number): string {
   return `${rem}s`;
 }
 
-function loadVotesFromDisk(
-  filePath: string
-): Map<string, Map<string, DisputeVoteRecord>> {
+function parseVoteRecords(raw: unknown): Map<string, DisputeVoteRecord> {
+  const map = new Map<string, DisputeVoteRecord>();
+  if (!Array.isArray(raw)) return map;
+  for (const rec of raw) {
+    if (
+      rec &&
+      typeof rec.wallet === "string" &&
+      (rec.choice === "buyer" || rec.choice === "provider") &&
+      typeof rec.votedAt === "number"
+    ) {
+      map.set(rec.wallet, {
+        wallet: rec.wallet,
+        choice: rec.choice,
+        votedAt: rec.votedAt,
+      });
+    }
+  }
+  return map;
+}
+
+function loadVotesFromDir(dirPath: string): Map<string, Map<string, DisputeVoteRecord>> {
   const result = new Map<string, Map<string, DisputeVoteRecord>>();
   try {
-    if (!fs.existsSync(filePath)) return result;
-    const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    if (!raw || typeof raw !== "object") return result;
-    for (const [pda, records] of Object.entries(raw)) {
-      if (!Array.isArray(records)) continue;
-      const map = new Map<string, DisputeVoteRecord>();
-      for (const rec of records) {
-        if (
-          rec &&
-          typeof rec.wallet === "string" &&
-          (rec.choice === "buyer" || rec.choice === "provider") &&
-          typeof rec.votedAt === "number"
-        ) {
-          map.set(rec.wallet, {
-            wallet: rec.wallet,
-            choice: rec.choice,
-            votedAt: rec.votedAt,
-          });
-        }
+    if (!fs.existsSync(dirPath)) return result;
+    for (const file of fs.readdirSync(dirPath)) {
+      if (!file.endsWith(".json") || file.endsWith(".tmp.json")) continue;
+      const disputePda = file.slice(0, -".json".length);
+      try {
+        new PublicKey(disputePda);
+      } catch {
+        continue;
       }
-      result.set(pda, map);
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(dirPath, file), "utf8"));
+        const map = parseVoteRecords(raw);
+        if (map.size > 0) result.set(disputePda, map);
+      } catch {
+        // Ignore single corrupt dispute vote file
+      }
     }
   } catch {
-    // Ignore corrupt cache file
+    // Ignore unreadable cache directory
   }
   return result;
 }
 
-function saveVotesToDisk(
-  filePath: string,
-  store: Map<string, Map<string, DisputeVoteRecord>>
-): void {
-  try {
-    const obj: Record<string, DisputeVoteRecord[]> = {};
-    for (const [pda, map] of store.entries()) {
-      obj[pda] = Array.from(map.values());
+async function persistDisputeFileAtomically(
+  dirPath: string,
+  disputePda: string,
+  records: DisputeVoteRecord[]
+): Promise<void> {
+  await fs.promises.mkdir(dirPath, { recursive: true });
+  const target = path.join(dirPath, `${disputePda}.json`);
+  const tmp = path.join(
+    dirPath,
+    `${disputePda}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp.json`
+  );
+  await fs.promises.writeFile(tmp, JSON.stringify(records, null, 2), "utf8");
+  await fs.promises.rename(tmp, target);
+}
+
+export function getEffectiveMinWaitSec(onChainResolveTimeout?: number): number {
+  let overrideVal = 0;
+  const envVal = process.env.BUYER_CLOSE_MIN_WAIT_SEC;
+  if (envVal !== undefined && envVal.trim() !== "") {
+    if (!/^\d+$/.test(envVal.trim())) {
+      throw new Error("BUYER_CLOSE_MIN_WAIT_SEC must be a positive safe integer");
     }
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(obj, null, 2));
-  } catch (err: any) {
-    console.warn("[DisputesRouter] Failed to persist votes:", err?.message || err);
+    const parsed = Number(envVal.trim());
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      throw new Error("BUYER_CLOSE_MIN_WAIT_SEC must be a positive safe integer");
+    }
+    overrideVal = parsed;
   }
+  return Math.max(ONE_DAY_SEC, overrideVal, onChainResolveTimeout || 0);
 }
 
 export function summarizeVotesForDispute(
@@ -158,26 +190,23 @@ export function summarizeVotesForDispute(
 
 export function createDisputesRouter(options: DisputesRouterOptions = {}): Router {
   const router = Router();
-  const persistFile =
-    options.persistFilePath ||
-    path.resolve(process.cwd(), "services/provider-api/.dispute-votes.json");
+  const votesDir =
+    options.votesDirPath ||
+    path.resolve(process.cwd(), "services/provider-api/.dispute-votes");
 
   const votesStore: Map<string, Map<string, DisputeVoteRecord>> =
-    options.votesStore || loadVotesFromDisk(persistFile);
+    options.votesStore || loadVotesFromDir(votesDir);
+  const settledDisputes = new Set<string>();
+  const persistDispute =
+    options.persistDisputeVotes ||
+    ((disputePda: string, records: DisputeVoteRecord[]) =>
+      persistDisputeFileAtomically(votesDir, disputePda, records));
 
   const loadArbiterKeypair = createArbiterKeypairLoader(options.arbiterKeypair);
   const voteChallenges = new Map<
     string,
     { disputePda: string; wallet: string; choice: VoteChoice; expiresAt: number }
   >();
-
-  const getMinBuyerCloseWaitSec = (onChainResolveTimeout?: number): number => {
-    const envVal = process.env.BUYER_CLOSE_MIN_WAIT_SEC;
-    if (envVal && /^\d+$/.test(envVal)) {
-      return Number(envVal);
-    }
-    return Math.max(ONE_DAY_SEC, onChainResolveTimeout || 0);
-  };
 
   function pruneChallenges() {
     const now = Date.now();
@@ -189,6 +218,18 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
       if (!oldest) break;
       voteChallenges.delete(oldest);
     }
+  }
+
+  function evictSettledIfAtCapacity(): boolean {
+    if (votesStore.size < MAX_DISPUTES_TRACKED) return true;
+    for (const key of votesStore.keys()) {
+      if (settledDisputes.has(key)) {
+        votesStore.delete(key);
+        settledDisputes.delete(key);
+        return true;
+      }
+    }
+    return false;
   }
 
   // GET /disputes/votes — public tallies for all tracked disputes
@@ -203,13 +244,21 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
       }
     }
 
+    let minBuyerCloseWaitSec: number;
+    try {
+      minBuyerCloseWaitSec = getEffectiveMinWaitSec();
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "Invalid BUYER_CLOSE_MIN_WAIT_SEC" });
+      return;
+    }
+
     const tallies: Record<string, DisputeVoteTally> = {};
     for (const [disputePda, voterMap] of votesStore.entries()) {
       tallies[disputePda] = summarizeVotesForDispute(voterMap, viewerWallet);
     }
 
     res.json({
-      minBuyerCloseWaitSec: getMinBuyerCloseWaitSec(),
+      minBuyerCloseWaitSec,
       tallies,
     });
   });
@@ -255,7 +304,7 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
     });
   });
 
-  // POST /disputes/vote — verify voter wallet signature and record community vote
+  // POST /disputes/vote — verify voter wallet signature and atomically record community vote
   router.post("/vote", async (req: Request, res: Response) => {
     try {
       const { disputePda: disputeRaw, wallet: walletRaw, choice, nonce, signatureBase64 } =
@@ -316,6 +365,7 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
       const disputeAccount: any = await (program.account as any).dispute.fetch(disputePk);
 
       if (!disputeAccount?.status?.open) {
+        settledDisputes.add(disputePda);
         res.status(400).json({ error: "Cannot vote on a dispute that is already closed." });
         return;
       }
@@ -330,33 +380,41 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
         return;
       }
 
-      let voterMap = votesStore.get(disputePda);
-      if (!voterMap) {
-        while (votesStore.size >= MAX_DISPUTES_TRACKED) {
-          const oldest = votesStore.keys().next().value;
-          if (!oldest) break;
-          votesStore.delete(oldest);
-        }
-        voterMap = new Map<string, DisputeVoteRecord>();
-        votesStore.set(disputePda, voterMap);
+      const existingMap = votesStore.get(disputePda);
+      if (!existingMap && !evictSettledIfAtCapacity()) {
+        res.status(503).json({
+          error: "Open dispute voting capacity reached; settle older disputes before adding new ones.",
+        });
+        return;
       }
 
-      if (!voterMap.has(wallet) && voterMap.size >= MAX_VOTERS_PER_DISPUTE) {
+      if (existingMap && !existingMap.has(wallet) && existingMap.size >= MAX_VOTERS_PER_DISPUTE) {
         res.status(429).json({ error: "Maximum voters reached for this dispute" });
         return;
       }
 
-      voterMap.set(wallet, {
+      // Build candidate map and persist atomically before mutating live state
+      const candidateMap = new Map<string, DisputeVoteRecord>(existingMap || []);
+      candidateMap.set(wallet, {
         wallet,
         choice,
         votedAt: Math.floor(Date.now() / 1000),
       });
 
-      saveVotesToDisk(persistFile, votesStore);
+      try {
+        await persistDispute(disputePda, Array.from(candidateMap.values()));
+      } catch (persistErr: any) {
+        res.status(503).json({
+          error: `Vote persistence failed; previous tally preserved. Retry shortly (${persistErr?.message || persistErr})`,
+        });
+        return;
+      }
+
+      votesStore.set(disputePda, candidateMap);
 
       res.json({
         disputePda,
-        tally: summarizeVotesForDispute(voterMap, wallet),
+        tally: summarizeVotesForDispute(candidateMap, wallet),
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to record community vote" });
@@ -392,6 +450,7 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
 
       const disputeAccount: any = await (program.account as any).dispute.fetch(disputePk);
       if (!disputeAccount?.status?.open) {
+        settledDisputes.add(disputePda);
         res.status(400).json({ error: "Dispute is already closed on-chain." });
         return;
       }
@@ -420,8 +479,15 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
       }
 
       const onChainResolveTimeout = Number(configAccount.resolveTimeout.toString());
-      const minWaitSec = getMinBuyerCloseWaitSec(onChainResolveTimeout);
-      const chainNow = await fetchClusterUnixTime(connection);
+      const minWaitSec = getEffectiveMinWaitSec(onChainResolveTimeout);
+      let chainNow: number;
+      try {
+        chainNow = await fetchClusterUnixTime(connection, true);
+      } catch (clockErr: any) {
+        res.status(503).json({ error: clockErr?.message || "Cluster time unavailable" });
+        return;
+      }
+
       const openedAt = Number(disputeAccount.openedAt.toString());
       const elapsed = chainNow - openedAt;
 
@@ -509,6 +575,19 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
       tx.add(ix);
 
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+
+      // Re-check tally synchronously after all awaits before signing
+      const latestTally = summarizeVotesForDispute(votesStore.get(disputePda));
+      if (
+        latestTally.buyerVotes !== tally.buyerVotes ||
+        latestTally.providerVotes !== tally.providerVotes
+      ) {
+        res.status(409).json({
+          error: "Community votes changed while building close transaction. Retry the request.",
+        });
+        return;
+      }
+
       tx.feePayer = buyerPk;
       tx.recentBlockhash = blockhash;
       tx.partialSign(arbiterKp);
@@ -519,8 +598,8 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
         blockhash,
         lastValidBlockHeight,
         ruling,
-        buyerVotes: tally.buyerVotes,
-        providerVotes: tally.providerVotes,
+        buyerVotes: latestTally.buyerVotes,
+        providerVotes: latestTally.providerVotes,
         rulingHashHex: rulingHash.toString("hex"),
         reportText,
       });
@@ -532,4 +611,3 @@ export function createDisputesRouter(options: DisputesRouterOptions = {}): Route
 
   return router;
 }
-

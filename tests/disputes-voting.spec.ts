@@ -10,6 +10,7 @@ import { SPEC_HASH } from "../services/provider-api/src/spec";
 import {
   createDisputesRouter,
   DisputeVoteRecord,
+  getEffectiveMinWaitSec,
   ONE_DAY_SEC,
   summarizeVotesForDispute,
 } from "../services/provider-api/src/disputes-router";
@@ -33,12 +34,15 @@ describe("community voting & gated arbiter resolution API", () => {
 
   let prevPortalWallet: string | undefined;
   let prevPortalPassword: string | undefined;
+  let prevMinWait: string | undefined;
 
   beforeEach(() => {
     prevPortalWallet = process.env.ARBITER_PORTAL_WALLET;
     prevPortalPassword = process.env.ARBITER_PORTAL_PASSWORD;
+    prevMinWait = process.env.BUYER_CLOSE_MIN_WAIT_SEC;
     process.env.ARBITER_PORTAL_WALLET = Keypair.generate().publicKey.toBase58();
     process.env.ARBITER_PORTAL_PASSWORD = "test-only-ephemeral-secret";
+    delete process.env.BUYER_CLOSE_MIN_WAIT_SEC;
   });
 
   afterEach(() => {
@@ -46,6 +50,8 @@ describe("community voting & gated arbiter resolution API", () => {
     else process.env.ARBITER_PORTAL_WALLET = prevPortalWallet;
     if (prevPortalPassword === undefined) delete process.env.ARBITER_PORTAL_PASSWORD;
     else process.env.ARBITER_PORTAL_PASSWORD = prevPortalPassword;
+    if (prevMinWait === undefined) delete process.env.BUYER_CLOSE_MIN_WAIT_SEC;
+    else process.env.BUYER_CLOSE_MIN_WAIT_SEC = prevMinWait;
   });
 
   it("blocks unauthenticated /arbiter/resolve calls (no auto-resolve from Playground/Disputes)", async () => {
@@ -75,8 +81,8 @@ describe("community voting & gated arbiter resolution API", () => {
     }
   });
 
-  it("issues single-use vote challenges and verifies tally summarization rules", async () => {
-    const tmpFile = path.join(os.tmpdir(), `justice402-votes-${Date.now()}.json`);
+  it("enforces signature, wrong-signer, wrong-message, and single-use challenge rejections", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "justice402-votes-"));
     const store = new Map<string, Map<string, DisputeVoteRecord>>();
     const app = express();
     app.use(express.json());
@@ -86,36 +92,37 @@ describe("community voting & gated arbiter resolution API", () => {
         rpcUrl: "http://127.0.0.1:8899",
         arbiterKeypair: arbiterKp,
         votesStore: store,
-        persistFilePath: tmpFile,
+        votesDirPath: tmpDir,
       })
     );
 
     const { server, baseUrl } = await startApp(app);
     try {
-      const chRes = await fetch(
+      // 1. Fresh challenge: wrong signature bytes -> specific signature rejection
+      const chRes1 = await fetch(
         `${baseUrl}/disputes/challenge?disputePda=${disputePda}&wallet=${voterA.publicKey.toBase58()}&choice=buyer`
       );
-      expect(chRes.status).to.equal(200);
-      const ch: any = await chRes.json();
-      expect(ch.message).to.include("Justice402 Community Vote");
-      expect(ch.nonce).to.be.a("string");
+      expect(chRes1.status).to.equal(200);
+      const ch1: any = await chRes1.json();
+      expect(ch1.message).to.include("Justice402 Community Vote");
 
-      // Invalid signature must fail with 401
-      const badSigRes = await fetch(`${baseUrl}/disputes/vote`, {
+      const badBytesRes = await fetch(`${baseUrl}/disputes/vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           disputePda,
           wallet: voterA.publicKey.toBase58(),
           choice: "buyer",
-          nonce: ch.nonce,
+          nonce: ch1.nonce,
           signatureBase64: Buffer.alloc(64, 1).toString("base64"),
         }),
       });
-      expect(badSigRes.status).to.equal(401);
+      expect(badBytesRes.status).to.equal(401);
+      const badBytesBody: any = await badBytesRes.json();
+      expect(badBytesBody.error).to.include("Invalid Ed25519 wallet signature");
 
-      // Same nonce cannot be replayed after first consumption
-      const validSig = signWithKeypair(Buffer.from(ch.message), voterA);
+      // 2. Replaying the consumed challenge nonce -> specific challenge rejection
+      const validSig1 = signWithKeypair(Buffer.from(ch1.message), voterA);
       const replayRes = await fetch(`${baseUrl}/disputes/vote`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -123,11 +130,63 @@ describe("community voting & gated arbiter resolution API", () => {
           disputePda,
           wallet: voterA.publicKey.toBase58(),
           choice: "buyer",
-          nonce: ch.nonce,
-          signatureBase64: validSig.toString("base64"),
+          nonce: ch1.nonce,
+          signatureBase64: validSig1.toString("base64"),
         }),
       });
       expect(replayRes.status).to.equal(401);
+      const replayBody: any = await replayRes.json();
+      expect(replayBody.error).to.include("Invalid or expired vote challenge");
+
+      // 3. Fresh challenge signed by wrong wallet -> signature rejection
+      const chRes2 = await fetch(
+        `${baseUrl}/disputes/challenge?disputePda=${disputePda}&wallet=${voterA.publicKey.toBase58()}&choice=buyer`
+      );
+      const ch2: any = await chRes2.json();
+      const wrongSignerSig = signWithKeypair(Buffer.from(ch2.message), voterB);
+      const wrongSignerRes = await fetch(`${baseUrl}/disputes/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          disputePda,
+          wallet: voterA.publicKey.toBase58(),
+          choice: "buyer",
+          nonce: ch2.nonce,
+          signatureBase64: wrongSignerSig.toString("base64"),
+        }),
+      });
+      expect(wrongSignerRes.status).to.equal(401);
+      const wrongSignerBody: any = await wrongSignerRes.json();
+      expect(wrongSignerBody.error).to.include("Invalid Ed25519 wallet signature");
+
+      // 4. Fresh challenge signed over tampered message -> signature rejection
+      const chRes3 = await fetch(
+        `${baseUrl}/disputes/challenge?disputePda=${disputePda}&wallet=${voterA.publicKey.toBase58()}&choice=buyer`
+      );
+      const ch3: any = await chRes3.json();
+      const wrongMsgSig = signWithKeypair(Buffer.from(`${ch3.message}\ntampered`), voterA);
+      const wrongMsgRes = await fetch(`${baseUrl}/disputes/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          disputePda,
+          wallet: voterA.publicKey.toBase58(),
+          choice: "buyer",
+          nonce: ch3.nonce,
+          signatureBase64: wrongMsgSig.toString("base64"),
+        }),
+      });
+      expect(wrongMsgRes.status).to.equal(401);
+      const wrongMsgBody: any = await wrongMsgRes.json();
+      expect(wrongMsgBody.error).to.include("Invalid Ed25519 wallet signature");
+
+      // 5. Default wait isolation and extension-only overrides
+      expect(getEffectiveMinWaitSec()).to.equal(ONE_DAY_SEC);
+      process.env.BUYER_CLOSE_MIN_WAIT_SEC = "60";
+      expect(getEffectiveMinWaitSec()).to.equal(ONE_DAY_SEC);
+      process.env.BUYER_CLOSE_MIN_WAIT_SEC = "172800";
+      expect(getEffectiveMinWaitSec()).to.equal(172800);
+      delete process.env.BUYER_CLOSE_MIN_WAIT_SEC;
 
       // Summarize tallies accurately across voters
       const voters = new Map<string, DisputeVoteRecord>();
@@ -163,11 +222,7 @@ describe("community voting & gated arbiter resolution API", () => {
       expect(directTally.viewerVote).to.equal("provider");
     } finally {
       await new Promise((r) => server.close(r));
-      try {
-        if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
-      } catch {
-        // ignore
-      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

@@ -1569,20 +1569,7 @@ describe("justice402 program test suite", () => {
     let cfg: any = await program.account.config.fetch(configPda);
     expect(cfg.resolveTimeout.toString()).to.equal("86400");
 
-    // Restore RESOLVE_TIMEOUT (3s) so localnet timeout expiry test completes quickly
-    await program.methods
-      .updateConfig(null, RESOLVE_TIMEOUT, null)
-      .accounts({
-        arbiter: arbiter.publicKey,
-        config: configPda,
-      })
-      .signers([arbiter])
-      .rpc();
-
-    cfg = await program.account.config.fetch(configPda);
-    expect(cfg.resolveTimeout.toString()).to.equal(RESOLVE_TIMEOUT.toString());
-
-    // Open dispute 901 for 10 USDC
+    // Open dispute 901 for 10 USDC while 86400s timeout is active so immediate close fails deterministically
     const receipt = createTestReceipt({ nonce: 901, price: new BN(10_000_000) });
     const canonicalBytes = encodeReceipt(receipt);
     const receiptHash = hashReceipt(canonicalBytes);
@@ -1636,6 +1623,19 @@ describe("justice402 program test suite", () => {
     }
     expect(earlyCloseErr, "buyer_close_dispute before minimum window must fail").to.not.be.null;
     expect(getErrorMessage(earlyCloseErr)).to.include("TimeoutNotReached");
+
+    // Restore RESOLVE_TIMEOUT (3s) so localnet timeout expiry test completes quickly
+    await program.methods
+      .updateConfig(null, RESOLVE_TIMEOUT, null)
+      .accounts({
+        arbiter: arbiter.publicKey,
+        config: configPda,
+      })
+      .signers([arbiter])
+      .rpc();
+
+    cfg = await program.account.config.fetch(configPda);
+    expect(cfg.resolveTimeout.toString()).to.equal(RESOLVE_TIMEOUT.toString());
 
     const disputeAcct: any = await program.account.dispute.fetch(disputePda);
     await waitForTimestamp(

@@ -86,13 +86,21 @@ export function createReadonlyProgram(rpcUrl: string): {
   return { connection, program };
 }
 
-export async function fetchClusterUnixTime(connection: Connection): Promise<number> {
+export async function fetchClusterUnixTime(
+  connection: Connection,
+  strict = false
+): Promise<number> {
   try {
     const slot = await connection.getSlot("confirmed");
     const bt = await connection.getBlockTime(slot);
     if (typeof bt === "number" && bt > 0) return bt;
   } catch {
-    // Fallback to host clock if blockTime unavailable
+    if (strict) {
+      throw new Error("Cluster block time unavailable from Solana RPC; retry shortly.");
+    }
+  }
+  if (strict) {
+    throw new Error("Cluster block time unavailable from Solana RPC; retry shortly.");
   }
   return Math.floor(Date.now() / 1000);
 }
