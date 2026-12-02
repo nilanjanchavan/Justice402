@@ -1,176 +1,209 @@
-# Justice402: Post-Payment Insurance for x402 APIs on Solana
+# Justice402
 
-> **30-Second Summary**: HTTP [x402](https://x402.org) APIs settle payments instantly and irreversibly. But what happens when a paid API returns corrupted data, out-of-range numbers, or stale timestamps? **Justice402 provides on-chain post-payment insurance—not slow pre-escrow.** Providers stake collateral into a Solana vault PDA and commit to an immutable `spec_hash`. Every paid response includes a canonical 249-byte Ed25519 receipt. If data violates the committed spec, buyers open an on-chain dispute within the dispute window, settled via either the **Password-Gated Arbiter Portal**, **Community Majority Voting (after 1 day)**, or a **Permissionless Timeout Refund**.
+**Post-Payment SLA Insurance for HTTP [x402](https://x402.org) APIs on Solana.**
+
+HTTP x402 settles micro-payments in a single round trip, but once a payment confirms on-chain, buyers have no native recourse if an API returns malformed payloads, out-of-range numbers, stale timestamps, or fabricated data. **Justice402 secures x402 without pre-payment escrow**: providers stake collateral in a Solana SPL Vault PDA against an immutable `spec_hash` and attach a 249-byte Ed25519 receipt to every paid response. Honest requests clear with zero dispute overhead; verifiable spec violations unlock on-chain slashing and refunds via a **Password-Gated Arbiter Portal**, **Community Majority Voting (after 24h)**, or a **Permissionless Timeout Refund**.
 
 ---
 
-## Live Deployments & Proof
+## Why Justice402 vs. Escrow?
+
+| Property | Traditional Pre-Payment Escrow | Justice402 (Post-Payment Bond Insurance) |
+| :--- | :--- | :--- |
+| **Honest Request Latency** | Extra tx to fund escrow + extra tx to release | Zero extra on-chain txs (`< 1s` x402 flow) |
+| **Buyer Capital Efficiency** | Funds locked upfront per API call | Funds move only at purchase; provider bond covers risk |
+| **Enforcement Mechanism** | Manual release / custodial lock | Cryptographic 249-byte receipt + deterministic spec audit |
+| **Liveness Failure Mode** | Funds trapped until arbiter signs | Permissionless `claim_timeout` refund after `resolve_timeout` |
+
+---
+
+## Live Deployments & Verified Devnet Proof
 
 - **Solana Devnet Program**: [`D8uK7oT6f1pcZzK2Dq1NhL7wdNp51sS5ZhuNy4wf8WYD`](https://explorer.solana.com/address/D8uK7oT6f1pcZzK2Dq1NhL7wdNp51sS5ZhuNy4wf8WYD?cluster=devnet) *(Settled via SPL Vault in Wrapped SOL)*
-- **GitHub Repository**: [https://github.com/nilanjanchavan/Justice402](https://github.com/nilanjanchavan/Justice402)
-- **Live Devnet Demo Run Proof**: [`docs/DEMO_RUN.md`](docs/DEMO_RUN.md) & [`docs/demo-run.json`](docs/demo-run.json)
-- **Web Dashboard & Backend API**: Next.js 14 dashboard (`dashboard/`, deployable on Vercel via `NEXT_PUBLIC_PROVIDER_API_URL`) backed by the Express Provider, Community Voting & Arbiter API (`services/provider-api/`, deployable on Render)
+- **Verified Demo Execution Log**: [`docs/DEMO_RUN.md`](docs/DEMO_RUN.md) & [`docs/demo-run.json`](docs/demo-run.json)
+- **Web Dashboard & Backend API**: Next.js 14 dashboard (`dashboard/`, deployable on Vercel via `NEXT_PUBLIC_PROVIDER_API_URL`) connected to the Express Provider, Community Voting & Arbiter API (`services/provider-api/`, deployable on Render)
 
 ---
 
-## Protocol Architecture
+## Tech Stack
+
+| Layer | Technologies & Libraries | Role in Justice402 |
+| :--- | :--- | :--- |
+| **On-Chain Program** | Rust (2021), Anchor (`1.0.0`), `anchor-spl` (`1.0.0`), `solana-instructions-sysvar` (`3.0`), `sha2` (`0.10`) | Bond custody, `Ed25519SigVerify` instruction introspection, dispute locking, slashing, dual close & timeout refunds |
+| **x402 & Verification SDK** | TypeScript (`5.3`), `@solana/web3.js` (`1.98`), `@solana/spl-token` (`0.4`), `@anchor-lang/core` (`1.2`), `ajv` (`8.x`), `bs58` (`6.0`) | HTTP 402 V2 challenge/verification, canonical 249-byte little-endian `Receipt` codec, deterministic JSON schema/range/freshness audit |
+| **Backend Services** | Node.js (20+), Express (`4.19`), `tweetnacl` / native `crypto` | x402 V2 provider endpoints, hosted test proxy (`/providers/hosted/:wallet`), metadata registry, Ed25519 community voting, gated arbiter portal |
+| **Frontend Dashboard** | Next.js (`14.2.15`, App Router), React (`18.3`), Tailwind CSS (`3.4`), Solana Wallet Adapter (`@solana/wallet-adapter-react` `0.15`), Space Grotesk & JetBrains Mono (`@fontsource`) | Editorial dark UI across 7 workspaces: Live Playground, Providers, Register Provider, Community Disputes, Timeline, Architecture, and Arbiter Portal |
+| **Testing & Tooling** | Mocha (`10.2`), Chai (`4.3`), `ts-node`, Cargo / Anchor BPF | Canonical receipt vector tests, verifier & freshness unit specs, voting/arbiter API auth specs, 26+ program & E2E tests |
+
+---
+
+## System Architecture
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Buyer as Buyer / Dashboard
-    participant Provider as Provider API & Registry
-    participant Chain as Solana (Justice402 + SPL Vault)
-    actor Community as Neutral Voters / Arbiter Portal
+    participant Provider as Provider API
+    participant Chain as Justice402 Program
+    actor Governance as Voters / Arbiter
 
-    Note over Provider,Chain: 1. Setup & Collateralization
+    Note over Provider,Chain: 1. Setup and Collateralization
     Provider->>Chain: register_provider(bond_amount, spec_hash)
-    Note over Provider,Chain: Wrapped SOL bond staked in Vault PDA; spec_hash committed
+    Note over Provider,Chain: Wrapped SOL staked in Vault PDA with committed spec_hash
 
-    Note over Buyer,Provider: 2. Instant x402 V2 Payment & Receipt
-    Buyer->>Chain: Pre-flight check (available bond = bond - locked >= 0.01 SOL)
-    Buyer->>Provider: GET /weather (or /providers/hosted/:wallet)
-    Provider-->>Buyer: HTTP 402 + base64 PAYMENT-REQUIRED header
-    Buyer->>Chain: Transfer 0.01 SOL & confirm tx
+    Note over Buyer,Provider: 2. Instant x402 V2 Payment and Receipt
+    Buyer->>Chain: Pre-flight check (available bond at least 0.01 SOL)
+    Buyer->>Provider: GET /weather (or /providers/hosted/wallet)
+    Provider-->>Buyer: HTTP 402 with base64 PAYMENT-REQUIRED header
+    Buyer->>Chain: Transfer 0.01 SOL and confirm tx
     Buyer->>Provider: Retry request with PAYMENT-SIGNATURE
-    Provider->>Chain: Verify tx, v0 ALT account keys, blockTime & replay guard
-    Provider-->>Buyer: JSON payload + canonical 249-byte Ed25519 receipt
+    Provider->>Chain: Verify tx, v0 ALT keys, blockTime and replay guard
+    Provider-->>Buyer: JSON response + signed 249-byte Ed25519 receipt
 
-    Note over Buyer,Chain: 3. Deterministic Audit & On-Chain Dispute
-    Buyer->>Buyer: Audit spec_hash, response_hash, AJV schema, ranges & freshness
+    Note over Buyer,Chain: 3. Deterministic Audit and Dispute Filing
+    Buyer->>Buyer: Audit spec_hash, response_hash, AJV schema, ranges and freshness
     Buyer->>Chain: Ed25519SigVerify ix + open_dispute(receipt, evidence_hash) + deposit
-    Note over Chain: Locks claim_amount from provider.bond & increments BuyerRecord
+    Note over Chain: Locks claim_amount from provider bond and updates BuyerRecord
 
-    Note over Community,Chain: 4. Dual Settlement Paths
-    alt Path A: Arbiter Settles (< 24h)
-        Community->>Chain: resolve_dispute(BuyerWins / ProviderWins, ruling_hash)
-    else Path B: Community Majority (>= 24h)
-        Community->>Provider: Signed Ed25519 community votes (non-parties only)
+    Note over Governance,Chain: 4. Dual Resolution Paths
+    alt Arbiter Rules Within 24h
+        Governance->>Chain: resolve_dispute(BuyerWins or ProviderWins, ruling_hash)
+    else Community Majority After 24h
+        Governance->>Provider: Signed Ed25519 votes (non-parties only)
         Buyer->>Chain: buyer_close_dispute(majority_ruling, ruling_hash)
-    else Path C: Timeout Escape Hatch (>= 24h)
-        Buyer->>Chain: claim_timeout() (permissionless refund)
+    else Unresolved Past Timeout (24h)
+        Buyer->>Chain: claim_timeout() refunds claim_amount and deposit
     end
 ```
 
 ---
 
-## Core Product Mechanics
+## On-Chain Accounts & Program Surface
 
-1. **Insurance, Not Escrow**:
-   Honest HTTP x402 payments settle directly to the provider with zero escrow latency or lockup per request. Only disputed claims lock bond (`provider.locked += claim_amount`).
-2. **SPL Vault Bond Pool (Wrapped SOL on Devnet)**:
-   Providers stake collateral into the keyless `["vault", config]` PDA via `register_provider` and `top_up`. Withdrawals require a two-step delay (`request_withdraw` -> `withdraw_delay` -> `withdraw_bond`) and `open_disputes == 0` so providers cannot front-run incoming disputes.
-3. **Canonical 249-Byte Ed25519 Receipts**:
-   Little-endian deterministic receipts (`packages/anchor-client/src/receipt.ts` & `programs/justice402/src/state.rs`) bind `version`, `provider`, `buyer`, `spec_hash`, `request_hash`, `response_hash`, 64-byte `payment_reference` tx signature, `price`, `timestamp`, and `nonce`.
-4. **Native Ed25519 Instruction Introspection**:
-   `open_dispute` inspects the transaction's `Instructions` sysvar (`0..current_index`) for a matching `Ed25519SigVerify` instruction while enforcing `u16::MAX` inline index bounds so cross-instruction data cannot be spoofed.
-5. **x402 V2 Settlement Verification**:
-   `services/provider-api/src/x402.ts` issues `PAYMENT-REQUIRED` headers, checks `getTransaction(..., { maxSupportedTransactionVersion: 0 })` including Versioned Transaction Address Lookup Tables (`loadedAddresses`), enforces `MAX_PAYMENT_AGE_SECONDS` (1 hour), and guards against replay via `usedSignatures`.
-6. **Anti-Griefing Protections**:
-   Buyers stake a `dispute_deposit` (0.01 SOL on Devnet — returned on `BuyerWins` / `TimedOut`, forfeited into `provider.bond` on `ProviderWins`), and `BuyerRecord` (`["buyer_record", provider, buyer]`) caps simultaneous open disputes per buyer/provider pair (`max_open_disputes_per_buyer = 3`).
-7. **Dual Dispute Resolution + Timeout Refund**:
-   - **Arbiter Workbench**: Password + Ed25519 signature-gated portal settles open disputes within `resolve_timeout` (`86,400s` / 24h on Devnet) after auditing evidence against `spec_hash`.
-   - **Community Voting & Buyer Majority Close**: Non-party wallets submit signed Ed25519 votes (`Buyer` vs `Provider`); once the 24h wait passes and a non-tied majority exists, the buyer triggers `buyer_close_dispute`.
-   - **Permissionless Timeout**: Anyone can invoke `claim_timeout` once `resolve_timeout` elapses, refunding `claim_amount + deposit_amount` to the buyer without inflating `total_slashed`.
+All state lives in fixed-size PDAs under [`programs/justice402/src/state.rs`](programs/justice402/src/state.rs) and [`programs/justice402/src/lib.rs`](programs/justice402/src/lib.rs):
+
+| Account PDA | Seeds | Size | Responsibility |
+| :--- | :--- | :--- | :--- |
+| **`Config`** | `["config"]` | `118 B` | Stores global `arbiter`, `usdc_mint` (WSOL on Devnet), `dispute_window`, `resolve_timeout`, `withdraw_delay`, `per_ruling_payout_cap`, `dispute_deposit`, `max_open_disputes_per_buyer`, bumps |
+| **`Vault`** | `["vault", config]` | SPL Token Account | Keyless program-owned SPL token vault holding staked bonds and active dispute deposits |
+| **`Provider`** | `["provider", wallet]` | `137 B` | Tracks `bond`, `locked`, `spec_hash`, `withdraw_requested_at`, dispute counters, and `total_slashed` |
+| **`BuyerRecord`** | `["buyer_record", provider, buyer]` | `13 B` | Enforces per-pair open dispute cap (`max_open_disputes_per_buyer = 3`) to block bond-locking DoS |
+| **`Dispute`** | `["dispute", receipt_hash]` | `242 B` | Stores claim, deposit, `status` (`Open`, `BuyerWins`, `ProviderWins`, `TimedOut`), `opened_at`, `evidence_hash`, and `ruling_hash` |
+
+### Instructions
+- **Setup & Collateral**: `initialize`, `register_provider`, `top_up`, `request_withdraw`, `withdraw_bond`, `update_config`
+- **Disputes & Settlement**: `open_dispute` (with `Ed25519SigVerify` precompile introspection), `resolve_dispute` (Arbiter), `buyer_close_dispute` (Buyer + Arbiter co-sign after 24h community majority), `claim_timeout` (permissionless after `resolve_timeout`)
+
+---
+
+## Key Engineering Highlights
+
+1. **Inline Ed25519 Precompile Introspection (`open_dispute.rs`)**:
+   Verifies provider signatures natively via `Ed25519SigVerify111111111111111111111111111` prior to `open_dispute` (`0..current_index`), enforcing `sig_ix_idx == u16::MAX`, `pubkey_ix_idx == u16::MAX`, and `msg_ix_idx == u16::MAX` so signatures cannot spoof bytes from adjacent instructions.
+2. **249-Byte Canonical Binary Receipts (`receipt.ts` / `state.rs`)**:
+   Fixed little-endian layout prevents JSON serialization ambiguity across TypeScript and Rust and guarantees deterministic SHA-256 `receipt_hash` PDA derivation.
+3. **x402 V2 Verification with Versioned `v0` ALTs (`x402.ts`)**:
+   Resolves both legacy and Address Lookup Table (`loadedAddresses`) account keys via `getTransaction(..., { maxSupportedTransactionVersion: 0 })`, checks post-minus-pre balances, enforces `MAX_PAYMENT_AGE_SECONDS` (`3600s`), and prevents concurrent replays atomically.
+4. **Withdrawal Front-Running & Anti-Griefing Defenses**:
+   Two-step delayed bond withdrawal (`request_withdraw` -> `withdraw_delay` -> `withdraw_bond` requiring `locked == 0 && open_disputes == 0`), plus buyer `dispute_deposit` (forfeited to `provider.bond` on `ProviderWins`) and `BuyerRecord` open-dispute caps.
+5. **Stack-Safe Anchor Deserialization**:
+   Deserialized accounts in dispute and settlement instructions use heap allocation (`Box<Account<...>>`) to stay well under Solana's 4 KB eBPF stack frame limit.
 
 ---
 
 ## Dashboard & Monorepo Structure
 
-The Next.js 14 web app (`dashboard/`) features a pitch-black monochrome editorial interface with hover/focus progressive disclosure across 7 workspaces:
+The Next.js 14 dashboard (`dashboard/`) organizes the protocol across 7 workspaces:
+- **Playground**: End-to-end 4-step x402 V2 live testbed (wallet connection, pre-flight available bond check, SOL settlement, 249-byte receipt decode + 5-check deterministic spec audit, and `open_dispute` submission).
+- **Providers**: Live Devnet bond pool utilization (`available = bond - locked`), wallet/PDA copy controls, and owner bond `top_up`.
+- **Register**: Self-serve provider onboarding supporting custom x402 URLs or zero-infra Hosted Test Routes (`/providers/hosted/:wallet`) with client-side SHA-256 `spec_hash` computation.
+- **Disputes**: Filterable claim feed, signed neutral voter tallying, 24h buyer vote-close countdown (`buyer_close_dispute`), and `claim_timeout`.
+- **Timeline & Architecture**: Execution trace inspector and protocol architecture walkthrough.
+- **Arbiter**: Challenge-signed, `ARBITER_PORTAL_PASSWORD`-gated workbench with deterministic evidence audit preview and on-chain `resolve_dispute`.
 
-- **Playground (`PlaygroundTab.tsx`)**: End-to-end 4-step x402 V2 live testbed (wallet connection, pre-flight insured-bond check, HTTP 402 payment, 249-byte receipt decoding + 5-point deterministic spec audit, and `open_dispute` submission).
-- **Providers**: Live Devnet bond coverage bars, wallet/PDA copy controls, and owner `top_up` controls.
-- **Register (`RegisterProviderTab.tsx`)**: Connect wallet, configure custom x402 endpoints or hosted demo routes (`/providers/hosted/:wallet`), hash JSON specs client-side via SHA-256, and sign `register_provider`.
-- **Disputes**: Claim history, real-time community vote tallies, signed voter governance, 1-day countdown & buyer majority settlement (`buyer_close_dispute`), and `claim_timeout`.
-- **Timeline & Architecture**: Step-by-step execution traces and core protocol breakdown cards.
-- **Arbiter (`ArbiterTab.tsx`)**: Challenge-signed, `ARBITER_PORTAL_PASSWORD`-protected portal with server-cached evidence audit preview and on-chain `resolve_dispute` execution.
-
-### Workspace Layout
-
-| Directory | Purpose |
+| Workspace Path | Responsibility |
 | :--- | :--- |
-| `programs/justice402` | Anchor Solana program (`initialize`, `register_provider`, `top_up`, `open_dispute`, `resolve_dispute`, `buyer_close_dispute`, `claim_timeout`, `request_withdraw`, `withdraw_bond`, `update_config`) |
-| `packages/anchor-client` | TypeScript PDA helpers and canonical 249-byte `Receipt` codec |
-| `packages/x402-svm` | Solana x402 V2 client/payment helpers |
-| `services/provider-api` | Express server: x402 endpoints, hosted test routes, provider metadata registry, signed community voting router, and password-gated arbiter router |
-| `services/arbiter` | Standalone CLI arbiter & deterministic spec verifier (`AJV` schema, numeric ranges, freshness) |
-| `services/buyer-agent` | Automated x402 buyer agent with pre-flight bond/slash policy checks |
-| `dashboard` | Next.js 14 App Router frontend + Wallet Adapter integration |
+| `programs/justice402` | Anchor Solana smart contract |
+| `packages/anchor-client` | Shared TypeScript PDA helpers & canonical 249-byte `Receipt` codec |
+| `packages/x402-svm` | Solana x402 V2 client & payment scheme utilities |
+| `services/provider-api` | Express x402 endpoints, hosted routes, provider registry, voting & arbiter routers |
+| `services/arbiter` | Deterministic off-chain verifier (`AJV`, range & freshness checks) + CLI arbiter |
+| `services/buyer-agent` | Autonomous agent client with pre-flight provider bond policy |
+| `dashboard` | Next.js 14 frontend with Solana Wallet Adapter |
 
 ---
 
 ## Trust Assumptions & Current Limitations
 
 > [!IMPORTANT]
-> - **Co-Signed Arbiter Verification**: Within the 24h `resolve_timeout`, the arbiter wallet (gated server-side via Ed25519 challenge + `ARBITER_PORTAL_PASSWORD`) can rule directly. For `buyer_close_dispute` after 24h, the backend arbiter co-signs to attest the community vote majority on-chain rather than verifying off-chain voter signatures inside eBPF.
-> - **Arbiter Liveness Escape Hatch**: If neither arbiter settlement nor community vote settlement executes within `resolve_timeout` (24h on Devnet), any wallet can trigger `claim_timeout` permissionlessly.
-> - **Clock Drift Tolerance**: On-chain receipt timestamps allow up to `60s` (`MAX_PERMITTED_CLOCK_SKEW`) ahead of `Clock::unix_timestamp`.
-> - **Immutable `spec_hash` per Provider**: Each `Provider` PDA binds one immutable `spec_hash`; updating a spec requires registering a new provider wallet PDA.
-> - **Single-Instance Persistence**: `usedSignatures` (in-memory `Map`) and community vote tallies/evidence caches (disk JSON) target single-instance deployments; horizontal scaling requires backing them with Redis/Postgres.
+> - **Co-Signed Arbiter Attestation**: Within the 24h `resolve_timeout`, the portal arbiter (authenticated via Ed25519 wallet signature + `ARBITER_PORTAL_PASSWORD`) can settle disputes directly. For `buyer_close_dispute` after 24h, the arbiter co-signs to attest the community majority on-chain rather than verifying all voter signatures inside eBPF.
+> - **Arbiter Liveness Escape Hatch**: If a dispute remains `Open` once `resolve_timeout` (`86,400s` on Devnet) elapses, any wallet can execute `claim_timeout` permissionlessly to refund the buyer without incrementing `total_slashed`.
+> - **Clock Skew Tolerance**: `open_dispute` permits receipt timestamps up to `60s` (`MAX_PERMITTED_CLOCK_SKEW`) ahead of `Clock::unix_timestamp`.
+> - **Immutable Spec per Account**: Updating a `spec_hash` requires registering a new provider wallet PDA.
+> - **Single-Instance Off-Chain State**: In-memory `usedSignatures` and JSON-backed vote/evidence caches target single-instance deployments; horizontal scaling requires backing them with Redis/Postgres.
 
 ---
 
 ## Documentation Directory
 
-- [**docs/DESIGN_DECISIONS.md**](docs/DESIGN_DECISIONS.md) — Architecture choices, bond vs. escrow trade-offs, and invariants.
-- [**docs/CODE_WALKTHROUGH.md**](docs/CODE_WALKTHROUGH.md) — Instruction-by-instruction audit of constraints, PDAs, and error codes.
-- [**docs/DEPLOY.md**](docs/DEPLOY.md) — Devnet deployment guide with reproducible builds.
-- [**docs/HOSTING.md**](docs/HOSTING.md) — Provider API production hosting & environment configuration.
-- [**docs/RECEIPT.md**](docs/RECEIPT.md) — Canonical 249-byte receipt field layout and test vectors.
-- [**docs/DEMO_RUN.md**](docs/DEMO_RUN.md) — Verified Devnet transaction log and explorer proof.
+- [**docs/DESIGN_DECISIONS.md**](docs/DESIGN_DECISIONS.md) — Architecture trade-offs, security model, and invariants
+- [**docs/CODE_WALKTHROUGH.md**](docs/CODE_WALKTHROUGH.md) — Line-by-line audit of program constraints, PDAs, and error codes
+- [**docs/DEPLOY.md**](docs/DEPLOY.md) — Solana Devnet program deployment & verification guide
+- [**docs/HOSTING.md**](docs/HOSTING.md) — Backend hosting and production environment configuration
+- [**docs/RECEIPT.md**](docs/RECEIPT.md) — Binary 249-byte receipt layout and shared test vectors
+- [**docs/DEMO_RUN.md**](docs/DEMO_RUN.md) — Executed Devnet demo run and Explorer transaction links
 
 ---
 
 ## Quickstart & Local Development
 
 ### Prerequisites
-- Node.js 20+ and npm
-- Solana CLI & Anchor CLI (only needed if rebuilding/redeploying `programs/justice402`)
+- **Node.js 20+** and **npm**
+- **Solana CLI & Anchor CLI** *(only required to rebuild or redeploy the Rust program)*
 
-### Setup, Build & Test
+### Install, Build & Verify
 
 ```bash
-# 1. Install dependencies (root workspaces + Next.js dashboard)
+# 1. Install workspace and dashboard dependencies
 npm install
 npm install --prefix dashboard
 
-# 2. Build shared TypeScript packages & run typecheck
+# 2. Build shared SDK packages & run typecheck
 npm run build:packages
 npm run typecheck
 
-# 3. Run verification suites
-npm test                  # Canonical 249-byte receipt vector tests
-npm run test:unit         # Receipt, verifier, and community-voting / arbiter-gating tests
+# 3. Run unit, integration, and E2E tests
+npm test                  # Canonical 249-byte receipt vector suite
+npm run test:unit         # Receipt, verifier, and community voting / arbiter gating specs
 npm run test:integration  # Anchor program test suite
-npm run test:e2e          # End-to-end x402 + dispute flow tests
+npm run test:e2e          # End-to-end x402 payment + dispute flow tests
 ```
 
-### Running Services Locally
+### Run Locally
 
 ```bash
-# Terminal 1: Start Provider, Registry, Voting & Arbiter API (default port 3402)
+# Terminal 1: Start Provider, Registry, Voting & Arbiter API (http://127.0.0.1:3402)
 npm run start:provider
 
 # Terminal 2: Start Next.js Dashboard (http://localhost:3000)
 npm run dashboard:dev
 ```
 
-### Devnet Setup & Demo Scripts
+### Devnet Initialization & Demo Scripts
 
 ```bash
 npm run init:devnet       # Idempotently initialize Devnet Config & Vault PDAs
-npm run seed:devnet       # Register & fund demo providers (Honest, Lying, Subtle)
-npm run demo:devnet       # Execute live Devnet x402 purchase, audit, and dispute flow
+npm run seed:devnet       # Register & seed Honest, Lying, and Subtle providers
+npm run demo:devnet       # Execute live Devnet x402 call, spec audit, and dispute settlement
 ```
 
 ### Key Environment Variables
 
 | Variable | Component | Purpose |
 | :--- | :--- | :--- |
-| `SOLANA_RPC_URL` | API / Scripts | Solana RPC endpoint (defaults to Devnet `https://api.devnet.solana.com`) |
-| `ARBITER_PORTAL_WALLET` | Provider API | Public key authorized to unlock the `/arbiter` portal |
-| `ARBITER_PORTAL_PASSWORD` | Provider API | Server-side secret required alongside wallet challenge signature |
-| `DASHBOARD_ORIGIN` | Provider API | Allowed CORS origin for browser requests |
+| `SOLANA_RPC_URL` | API / Scripts | Solana RPC URL (defaults to `https://api.devnet.solana.com`) |
+| `ARBITER_PORTAL_WALLET` | Provider API | Public key authorized to unlock `/arbiter` |
+| `ARBITER_PORTAL_PASSWORD` | Provider API | Server-side password verified alongside the wallet signature challenge |
+| `DASHBOARD_ORIGIN` | Provider API | Allowed CORS origin for the frontend dashboard |
 | `NEXT_PUBLIC_PROVIDER_API_URL` | Dashboard | Base URL of the Provider / Voting API (defaults to `http://127.0.0.1:3402`) |
-| `NEXT_PUBLIC_SOLANA_RPC_URL` | Dashboard | Optional browser RPC override (dashboard toggles Localnet / Devnet) |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | Dashboard | Optional browser RPC URL (dashboard also toggles Localnet / Devnet) |
